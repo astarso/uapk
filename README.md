@@ -1,2 +1,206 @@
-# uapk
-A universal, agent-agnostic engineering toolkit for AI-assisted software development. Structured project context, architectural decisions, engineering rules, quality gates, and verification workflows.
+<p align="center">
+  <a href="README.md">English</a> |
+  <a href="README.ru.md">Русский</a>
+</p>
+
+# UAPK — Universal Agent Project Kit
+
+**A common engineering foundation for software development with AI agents.**
+
+When you ask an AI agent to develop software, describing the task and getting working code is only part of the job. The agent also needs to understand how your project is structured, which constraints apply, what must remain unchanged, and how to verify that its work meets your requirements.
+
+For a small task, you can explain these things in a chat. As a project grows, however, you find yourself repeating instructions, recovering lost context, reviewing other people's changes, and checking whether the work an agent claims to have completed is actually done.
+
+Universal Agent Project Kit (UAPK, or the KIT) brings those instructions out of individual conversations and into the repository. They become part of the project and remain available when you switch sessions, models, development tools, or contributors.
+
+UAPK is designed for individual developers and teams working with one or more AI agents, whether they are starting a new project or maintaining an existing one.
+
+## What problems does UAPK solve?
+
+| Problem | How UAPK helps |
+|---|---|
+| You have to explain the same project rules to the agent repeatedly | A single entry point, `AGENTS.md`, and a project profile that links to existing requirements |
+| The agent fixes a symptom rather than the underlying defect | Defect reproduction, regression tests, and checks of affected contracts |
+| The agent claims a task is complete even though some checks were never run | Explicit acceptance criteria and commit-specific reports of the commands actually executed |
+| A new contributor cannot tell why the system was designed a certain way | Concise architecture decision records (ADRs) documenting significant decisions, their rationale, and constraints |
+| Multiple agents edit the same files or compete for shared resources | Conflict checks for parallel work plans and clearly defined areas of responsibility |
+| Switching sessions or contributors means reconstructing the work in progress | Handoff guidelines covering the objective, current state, unfinished changes, checks, and next steps |
+| Long instructions consume context and distract from simple tasks | A concise core instruction file, with specialized guidance loaded only when relevant |
+| You cannot tell whether the instructions themselves are helpful | A methodology for comparing quality, cost, execution time, and token usage on the same tasks |
+
+## What does this look like in practice?
+
+Imagine you are developing an application and ask an agent to fix a bug: submitting the same request twice creates two records instead of one.
+
+Without a consistent engineering process, the agent might fix the visible symptom, run a build, and report that the task is complete. Yet a different retry scenario might still produce duplicate records.
+
+With UAPK in place, the expected workflow is different:
+
+1. The agent examines the affected code, requirements, and applicable project rules.
+2. It reproduces the defect and adds a test that detects duplicate record creation.
+3. It fixes the implementation while preserving existing contracts and architectural constraints.
+4. It runs the relevant checks and reports their actual results, including failures and skipped checks.
+5. It submits the changes for independent review before merging.
+
+If `verify.py` has been configured, a reviewer can rerun the agreed checks against a specific commit and compare their results with the requirements.
+
+If the agent's session ends before the task is finished, the next contributor can pick up the work without reconstructing the entire conversation.
+
+## What you get
+
+- **Consistent engineering practices.** Git workflows, requirements, architecture, code quality, security, and documentation follow the same project rules regardless of which agent performs the task.
+- **Verifiable results.** Instead of a simple "done", you get clear acceptance criteria, the checks actually performed, known limitations, and the relevant code revision.
+- **Persistent engineering context.** Important decisions and requirements live in the project rather than only in a chat history.
+- **Support for complex development work.** When necessary, you can divide tasks among contributors, coordinate dependencies, and review work through defined acceptance stages (gates).
+- **A proportionate process.** For a small fix, rules, a clear task, and tests are enough. You do not need to create an ADR, introduce gates, or fill out every template for every change.
+
+## How is UAPK different from a plain AGENTS.md?
+
+`AGENTS.md` is an entry point, not the entire development process. UAPK deliberately keeps this file short: it establishes the core rules and tells the agent where to find additional information relevant to the task at hand.
+
+The `.agents/` directory contains rules, a project profile, guides, examples, templates, and verification tools. Requirements and architecture decisions can remain in your existing project documentation; there is no need to duplicate them.
+
+Where possible, important constraints should be enforced by code, tests, linters, and other project tools rather than relying solely on written instructions. Documentation is useful where code alone cannot explain the intent, the rationale behind a decision, or the conditions for accepting a change.
+
+## Who is UAPK for?
+
+- New projects where an AI agent contributes from the first commit.
+- Existing products that need bug fixes and new features without breaking compatibility.
+- Teams working with multiple agents or independent reviewers.
+- Long-running projects where work continues across sessions and different models.
+
+UAPK is independent of your application's programming language, LLM provider, agent framework, and build system. Your development tool must have access to the repository and be able to follow its instructions. If it does not load `AGENTS.md` automatically, explicitly reference the file in your task prompt.
+
+## What UAPK does not do
+
+UAPK is not an AI agent, an orchestrator, a task management system, or a replacement for CI. It does not run models, automatically assign work, or guarantee that an agent will follow its instructions.
+
+Its scripts check only the configured commands, the structure of architecture records, and conflicts declared in a work plan. They do not replace application tests, substantive code review, environment-level permission controls, or independent acceptance. The project owner remains responsible for defining acceptance criteria and deciding who may approve the results.
+
+The scripts require **Python 3.10+ and Git**, with no third-party dependencies. You are free to choose your application's language and build system.
+
+This README is available in English and Russian. The current installation protocol, bundled engineering instructions, templates, and script messages are primarily in Russian. Choosing a README language does not change the installed instructions.
+
+## Installation
+
+You can ask your AI agent to install UAPK (recommended), or install it yourself. Both approaches use the same `install.py` installer, which checks the integrity of the distribution and refuses to overwrite existing files.
+
+### Option 1: Install with your AI agent
+
+You do not need to learn the KIT's directory structure, copy files by hand, or configure its rules yourself. Your preferred agent can do this for you: Codex, Claude Code, Cursor, OpenCode, Gemini CLI, GitHub Copilot in agent mode, or another tool with access to the project files and a terminal. Support for loading project instructions depends on the tool and its configuration.
+
+1. Download the KIT ZIP archive or clone its repository. If your agent can read ZIP files, you can provide the archive directly; otherwise, extract it alongside your project, not inside it.
+2. Open **your own project** in the agent, not the KIT repository. Give the agent access to the archive or distribution directory and permission to modify your project files.
+3. Copy the following prompt and replace the placeholders with your actual paths. If you provided an archive, specify its path instead of a directory.
+
+```text
+Install Universal Agent Project Kit (UAPK) in my project.
+KIT source: [path to the extracted KIT or ZIP archive]
+Target project: [path to my project's root directory]
+Read INSTALL.md from the distribution and follow its installation protocol.
+Preserve existing instructions, settings, and my changes.
+Verify the result and report the installation status, any conflicts, and remaining configuration work.
+Do not begin application development, push changes, or merge anything.
+```
+
+[INSTALL.md](INSTALL.md) is the sole entry point for initial installation. The agent determines the appropriate installation scenario, runs a preflight check, transfers the files, examines your project, fills in the profile using confirmed information, and verifies the result. If conflicting rules require your decision, it reports the conflict instead of overwriting existing instructions.
+
+If you are starting a new project, specify the path to its future directory. The installer can create that directory, but it does not initialize Git or generate an application. If you have an existing project, the agent must preserve its rules, README, tests, architecture records, and unfinished changes.
+
+**Important:** a chat-only AI without access to your computer cannot modify your local repository. Use an agent mode with access to the working directory and terminal, or follow the manual commands below. The scripts require Python 3.10+ and Git.
+
+### What to expect after agent-assisted installation
+
+The agent reports one of four statuses: `INSTALLED` (installed and verified), `ALREADY_INSTALLED` (already present; no repeat installation), `BLOCKED` (installation not completed; no changes made), or `PARTIAL` (some changes made; installation not completed). Its report should include actual paths, changes, verification results, and unresolved questions.
+
+A newly installed verification policy may remain in the `draft` state. This is normal and does not indicate a KIT defect. Installing UAPK is not the same as configuring or successfully running your application tests.
+
+### Option 2: Manual installation
+
+Extract the archive or clone the KIT repository alongside your project. From the KIT directory, run the following commands, replacing `../my-project` with the path to your project:
+
+```sh
+python3 install.py --dry-run ../my-project
+python3 install.py ../my-project
+```
+
+Run the second command only if the preflight check succeeds and there are no conflicts with the project's existing rules. On Windows, you can use `py -3` instead of `python3`, provided it launches Python 3.10 or later. The installer creates the target directory if it does not exist, verifies checksums, and copies three components.
+
+| Path in your project | Purpose |
+|---|---|
+| `AGENTS.md` | Concise instructions for the agent |
+| `.agents/` | Configuration, rules, templates, examples, and scripts |
+| `docs/adr/README.md` | Initial index for architecture decision records |
+
+If your project already has a decision registry or does not need one, add `--no-adr` to both commands. If a registry is in use, record its actual path in the project profile and verification policy. The installer does not initialize Git, add hooks, or modify CI. `INSTALL.md`, the distribution's README files, `install.py`, distribution tests, and the checksum manifest are not copied into your project.
+
+If a path conflict is detected, the installer exits with code `2` without overwriting files. If `AGENTS.md` or `.agents/` already exists, follow the integration procedure in [INSTALL.md](INSTALL.md): install the KIT into an empty temporary directory, compare the files, and reconcile the rules while preserving the project's requirements. Do not delete files to bypass the installer's refusal.
+
+After copying the files, complete the initial configuration and checks described in sections 3–4 of [INSTALL.md](INSTALL.md). You will not need that file for ordinary development tasks afterward.
+
+## Which instructions should you use, and when?
+
+| File | When to use it |
+|---|---|
+| [`INSTALL.md`](INSTALL.md) in the source distribution | Only when explicitly asked to install the KIT for the first time or complete an interrupted initial installation. Not copied into the project. |
+| `AGENTS.md` in the target project | The entry point for ordinary development tasks, including the first task and subsequent sessions. |
+| [`.agents/PROJECT.md`](.agents/PROJECT.md) | The factual project profile, refined as needed. Not an installation instruction. |
+| [`.agents/guides/kit-lifecycle.md`](.agents/guides/kit-lifecycle.md) | Maintenance of an installed KIT: configuration, upgrades, recovery, and removal. |
+| [`.agents/templates/START_PROMPT.md`](.agents/templates/START_PROMPT.md) | An optional development task template, not an installation prompt. |
+
+In the previous version, `.agents/guides/bootstrap.md` covered both installation and maintenance. Initial installation now has its own `INSTALL.md`, and the guide inside the project has been renamed to `kit-lifecycle.md`. When upgrading an existing project, follow the upgrade section of that guide and preserve your own changes.
+
+## Your first task
+
+Once UAPK is installed, continue working with your preferred agent. Do not ask it to reinstall the KIT or load `INSTALL.md` into every session. If your tool does not read the root instructions automatically, start your prompt with: "Read `AGENTS.md` at the root of this project and complete the task according to its rules."
+
+1. Open your project directory. In the [project profile](.agents/PROJECT.md), identify where the requirements live, how to prepare the environment, and what the agent is permitted to do.
+2. If your tool does not load `AGENTS.md` automatically, reference the file in your task prompt.
+3. Describe the expected behavior and how to verify it. For example, in an interval library:
+
+   > Fix interval merging. The half-open intervals `[1, 3)` and `[3, 5)` must remain separate. Add a regression test and run the module's tests.
+
+For a task like this, you can use the existing project tests immediately. You do not need to configure automated acceptance beforehand.
+
+## Tools
+
+Run the following commands from your project's root directory.
+
+| Task | Command |
+|---|---|
+| [Validate verification settings](.agents/guides/verification.md) | `python3 .agents/tools/verify.py validate` |
+| [Check architecture decision records](.agents/guides/adr.md) | `python3 .agents/tools/adr.py check` |
+| [Find conflicts between parallel tasks](.agents/guides/coordination.md) | `python3 .agents/tools/workplan.py plan.json` |
+
+By default, the [verification policy](.agents/verification.json) is in the `draft` state. In this state, `validate` returns exit code `2`. To enable verification, map the requirements to real project commands using the [example configuration](.agents/examples/verification.example.json). Make sure the commands detect failures and agree on the transition to `configured`.
+
+For instructions on running checks against a specific commit, see the [verification guide](.agents/guides/verification.md). A successful run confirms only the results of the selected commands. Independent review is required before merging.
+
+## Developing the KIT
+
+Run the tests from the root of the KIT repository.
+
+```sh
+python3 -B -m unittest
+```
+
+<details>
+<summary>Updating checksums after changing the KIT</summary>
+
+The installer checks files against `SHA256SUMS.txt`. If you modify the KIT itself, review the distribution contents and regenerate the checksums from the repository root.
+
+```sh
+python3 -B - <<'PYTHON'
+from hashlib import sha256
+from pathlib import Path
+from install import ROOT, sources
+
+lines = [f"{sha256(p.read_bytes()).hexdigest()}  ./{p.relative_to(ROOT).as_posix()}"
+         for p in sorted(sources(), key=lambda p: p.as_posix())]
+Path("SHA256SUMS.txt").write_bytes(("\n".join(lines) + "\n").encode())
+PYTHON
+```
+
+</details>
+
+[Agent-assisted installation](INSTALL.md) · [KIT maintenance](.agents/guides/kit-lifecycle.md) · [Task-specific rules](.agents/rules/README.md) · [Templates](.agents/templates/README.md) · [Changelog](CHANGELOG.md)

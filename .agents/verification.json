@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "state": "draft",
+  "requirements": [],
+  "checks": [],
+  "protected_paths": ["AGENTS.md", ".agents", "docs/adr"]
+}
