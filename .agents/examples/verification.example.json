@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "state": "draft",
+  "requirements": [
+    {"id": "R-EX-01", "source": "docs/SPEC.md#пример", "description": "Пример: проверить инвариант хранения", "method": "machine"},
+    {"id": "R-EX-02", "source": "docs/SPEC.md#пример-ux", "description": "Пример: независимая оценка пригодности интерфейса", "method": "manual"}
+  ],
+  "checks": [
+    {"id": "unit", "argv": ["python3", "-B", "-m", "unittest", "tests.test_storage.StorageContract.test_atomic_publish"], "cwd": ".", "timeout_seconds": 120, "tier": "fast", "requirements": ["R-EX-01"]},
+    {"id": "integration", "argv": ["python3", "-B", "tests/integration.py"], "cwd": ".", "timeout_seconds": 600, "tier": "full", "requirements": ["R-EX-01"]}
+  ],
+  "protected_paths": ["AGENTS.md", ".agents", "tests", "docs/SPEC.md", "docs/adr", ".forgejo", ".github"]
+}
