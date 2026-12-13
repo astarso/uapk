@@ -1,36 +1,36 @@
-# Параллельные задачи
+# Parallel tasks
 
-Перед началом работы согласуйте исходный коммит, зависимости и ответственных за общие файлы и ресурсы. Используйте отдельные рабочие каталоги и тестовые данные.
+Agree on the base commit, dependencies, and ownership of shared files and resources before starting. Use separate working directories and test data.
 
-## Проверка плана
+## Validating a plan
 
-Скопируйте [пример](../examples/workplan.example.json) в `plan.json`. Укажите полный SHA исходного коммита в `base`. Для каждой задачи заполните поля:
+Copy the [example](../examples/workplan.example.json) to `plan.json`. Set `base` to the full SHA of the starting commit. Fill in these fields for each task.
 
-| Поле | Пример | Смысл |
+| Field | Example | Meaning |
 |---|---|---|
-| `id` | `"T-02"` | Уникальное имя задачи |
-| `title` | `"Обновить клиент"` | Ожидаемый результат |
-| `depends_on` | `["T-01"]` | Какие задачи нужно завершить, проверить и интегрировать до начала работы |
-| `writes` | `["src/client"]` | Файлы или каталоги, которые задача может изменить |
-| `resources` | `["test-db"]` | Ресурсы, которыми нельзя пользоваться одновременно |
+| `id` | `"T-02"` | Unique task identifier |
+| `title` | `"Update the client"` | Expected outcome |
+| `depends_on` | `["T-01"]` | Tasks to complete, verify, and integrate before starting |
+| `writes` | `["src/client"]` | Files or directories the task may change |
+| `resources` | `["test-db"]` | Resources that require exclusive access |
 
 ```sh
 python3 .agents/tools/workplan.py plan.json
 ```
 
-- `0` — в плане нет заявленных конфликтов.
-- `1` — независимые по плану задачи меняют пересекающиеся пути или используют один ресурс. Разделите области работы или укажите зависимость.
-- `2` — план некорректен. Проверьте формат, ссылки на задачи и циклы зависимостей.
+- Exit code `0` means the declared work has no conflicts.
+- Exit code `1` means independent tasks write to overlapping paths or share an exclusive resource. Separate their scopes or add a dependency.
+- Exit code `2` means the plan is invalid. Check the format, task references, and dependency cycles.
 
-Путь `src` охватывает весь каталог, включая `src/client`. Шаблоны вида `src/**` запрещены. Сравнение учитывает регистр. Используйте написание из Git и одно имя для каждого ресурса.
+The path `src` covers the entire directory, including `src/client`. Patterns such as `src/**` are prohibited. Comparisons are case-sensitive. Match Git spelling and use one name per resource.
 
-Скрипт проверяет только содержимое файла. Сверьте SHA с Git, учтите зависимости между модулями и обеспечьте блокировку общих ресурсов отдельно. При изменении состава работ повторите проверку.
+The script checks only the file contents. Verify the SHA against Git, account for module dependencies, and lock shared resources separately. Repeat validation whenever the scope changes.
 
-Один план допускает до 2048 задач и до 4096 записей в `writes` и `resources` суммарно. Скрипт выводит до 200 конфликтующих пар за запуск. Если план разделён, проверьте пересечения между его частями.
+Each plan can include up to 2048 tasks and 4096 entries across `writes` and `resources` combined. The script reports up to 200 conflicting pairs per run. If you split a plan, check for conflicts across its parts.
 
-## Интеграция
+## Integration
 
-1. Сверьте состояние Git и актуальную основную ветку. Объединяйте изменения последовательно или через очередь слияния.
-2. Если основная ветка изменилась, пересоберите итоговый вариант и повторите обязательные проверки. Перед слиянием требуется [независимая проверка](../rules/git.md) итогового SHA.
-3. После слияния проверьте фактический SHA и сквозные сценарии. При ошибке приостановите зависимые задачи.
-4. Если исчерпан согласованный лимит времени, вычислений или внешних запросов, остановите новые запуски и сохраните [состояние работы](../templates/HANDOFF.md). Изменять лимиты можно только с разрешения владельца.
+1. Check Git and the current main branch. Integrate changes in sequence or through a merge queue.
+2. If the main branch changes, rebuild the final version and repeat mandatory checks. Obtain [independent review](../rules/git.md) of the final SHA before merging.
+3. Verify the actual SHA and end-to-end scenarios after the merge. Pause dependent tasks if a check fails.
+4. When you reach an agreed limit on time, computing resources, or external requests, stop new runs and [record progress](../templates/HANDOFF.md). Only the owner may authorize changes to limits.

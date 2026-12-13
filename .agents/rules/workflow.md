@@ -1,9 +1,9 @@
-# Организация работы
+# Workflow
 
-Следуйте процессу проекта. Для локальной правки достаточно задачи, применимых проверок и объяснения результата. Перед интеграцией обязательна [независимая приёмка](git.md).
+Follow the project process. For a local change, a task description, relevant checks, and an explanation of the result suffice. [Independent acceptance](git.md) is mandatory before integration.
 
-- В новом проекте уточните цель, ограничения и критерии ближайшего рабочего сценария. Проверьте реальные границы системы.
-- В существующем проекте сверьте исполняемый путь, затронутые контракты и решения. Сохраните совместимость или согласуйте миграцию. Для дефекта воспроизведите нарушение, проверьте регрессию до и после исправления.
-- Для сложной работы определите зависимости. При пересечении изменений согласуйте [координацию](../guides/coordination.md). [GATE](../guides/gates.md) применяйте только если проект выбрал поэтапную приёмку.
-- При блокере укажите последствия и продолжайте независимую работу. Перед паузой в длительной задаче сохраните цель, версию, незавершённые изменения, проверки и следующий шаг в доступном журнале или [передаче](../templates/HANDOFF.md).
-- После сокращения контекста или смены исполнителя перепроверьте исходную задачу, полномочия, состояние дерева и актуальность доказательств. Отчёт о предыдущей версии не подтверждает текущую.
+- For a new project, clarify the goal, constraints, and criteria for the first working scenario. Verify actual system boundaries.
+- In an existing project, trace the execution path and review affected contracts and decisions. Maintain compatibility or agree on a migration. For bugs, reproduce the failure and run a regression test before and after the fix.
+- Identify dependencies in complex work. [Coordinate](../guides/coordination.md) overlapping changes. Use [GATE](../guides/gates.md) only if the project has adopted staged acceptance.
+- Explain the impact of blockers and continue independent work. Before pausing a long task, record the goal, revision, pending changes, checks, and next step in an accessible log or [handoff](../templates/HANDOFF.md).
+- After context compression or a handoff, recheck the original task, permissions, working tree, and evidence. A report for an earlier revision cannot establish the state of the current one.

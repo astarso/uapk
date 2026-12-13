@@ -1,27 +1,27 @@
-# Проверка требований
+# Verifying requirements
 
-Определите критерии до реализации. Согласуйте изменения с владельцем. Для каждого существенного требования укажите его ID, версию кода, окружение, входные данные, команду, ожидаемый и фактический результат, код выхода и ссылку на отчёт без секретов.
+Define criteria before implementation. Agree on changes with the owner. For each significant requirement, record its ID, code revision, environment, inputs, command, expected and actual results, exit code, and a link to a report free of secrets.
 
-| Статус | Значение |
+| Status | Meaning |
 |---|---|
-| PASS | На указанной версии выполнены все обязательные условия |
-| FAIL | Проверка выявила нарушение |
-| BLOCKED | Проверке мешает конкретное препятствие |
-| NOT_RUN | Проверку не запускали |
-| N/A | Критерий неприменим по согласованной причине |
+| PASS | The specified revision met all mandatory conditions |
+| FAIL | The check found a violation |
+| BLOCKED | A specific obstacle prevented verification |
+| NOT_RUN | The check did not run |
+| N/A | The criterion does not apply for an agreed reason |
 
-## Сценарии
+## Scenarios
 
-Проверяйте результат операции. Например, после успешного ответа на запрос сохранения прочитайте запись и сравните данные. Если требуется интеграция с реальным API, базой данных или моделью, проверьте её в разрешённой среде. Пропущенные тесты отмечайте как `NOT_RUN`.
+Verify the outcome of each operation. For example, after a successful save response, read the record back and compare the data. If integration with a real API, database, or model is required, test it in an authorized environment. Mark skipped tests as `NOT_RUN`.
 
-Выберите сценарии по риску. Проверьте границы входных данных, отсутствие прав, повторные и параллельные запросы, отказ зависимости, частичную запись и несовместимые версии. Для хранимых данных проверьте восстановление после перезапуска. Для миграций проверьте обновление и согласованный способ восстановления.
+Choose scenarios by risk. Test input boundaries, missing permissions, repeated and concurrent requests, dependency failures, partial writes, and incompatible versions. For persistent data, test recovery after a restart. For migrations, test the upgrade and the agreed recovery procedure.
 
-## Измерения
+## Measurements
 
-Если задан норматив, соблюдайте методику проекта. Укажите конфигурацию, объём данных, длительность и размер выборки. Учитывайте ошибки при расчёте показателей. Измеряйте отдельный компонент и полный сценарий раздельно. Не сокращайте период наблюдения и не назначайте собственные пороги.
+When a target applies, follow the project methodology. Record the configuration, data volume, duration, and sample size. Include errors in metric calculations. Measure individual components and the full scenario separately. Preserve the observation period and use only agreed thresholds.
 
-## Приёмка
+## Acceptance
 
-- Убедитесь, что тест обнаруживает нарушение требования. Перед обновлением эталона разберите и согласуйте различия. Для симуляции укажите сценарий, начальное значение генератора и ограничения. Для формальной проверки перечислите свойства и допущения.
-- Если используете [автоматические проверки](../guides/verification.md), согласуйте настройки. Отдельно проверьте ручные критерии. Для изменений инструкций [сравните результаты на одинаковых задачах](../guides/evals.md).
-- Независимый проверяющий сопоставляет изменения и поведение программы с требованиями и ADR. Принятое архитектурное решение ещё предстоит проверить в реализации. Устраните блокирующие замечания до слияния.
+- Verify that each test detects a violation of the requirement. Investigate differences and obtain approval before updating reference data. For simulations, record the scenario, random seed, and limitations. For formal verification, list properties and assumptions.
+- Agree on the configuration for [automated checks](../guides/verification.md). Assess manual criteria separately. For instruction changes, [compare results on the same tasks](../guides/evals.md).
+- An independent reviewer checks the changes and program behavior against requirements and ADRs. Verify that the implementation follows accepted architectural decisions. Resolve blockers before merging.

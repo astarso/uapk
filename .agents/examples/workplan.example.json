@@ -2,8 +2,8 @@
   "version": 1,
   "base": "0000000000000000000000000000000000000000",
   "tasks": [
-    {"id": "T-01", "title": "Контракт", "depends_on": [], "writes": ["contracts"], "resources": ["api-schema"]},
-    {"id": "T-02", "title": "Первый модуль", "depends_on": ["T-01"], "writes": ["src/first"], "resources": []},
-    {"id": "T-03", "title": "Второй модуль", "depends_on": ["T-01"], "writes": ["src/second"], "resources": []}
+    {"id": "T-01", "title": "Define the contract", "depends_on": [], "writes": ["contracts"], "resources": ["api-schema"]},
+    {"id": "T-02", "title": "Implement the first module", "depends_on": ["T-01"], "writes": ["src/first"], "resources": []},
+    {"id": "T-03", "title": "Implement the second module", "depends_on": ["T-01"], "writes": ["src/second"], "resources": []}
   ]
 }

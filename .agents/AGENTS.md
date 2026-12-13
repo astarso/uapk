@@ -1,1 +1,1 @@
-Следуй [корневым инструкциям](../AGENTS.md). Примеры и шаблоны не задают требований проекта.
+Follow the [root instructions](../AGENTS.md). Examples and templates do not define project requirements.

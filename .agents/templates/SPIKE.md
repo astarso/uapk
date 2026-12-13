@@ -1,12 +1,12 @@
-# Исследование: проверяемая гипотеза
+# Investigation Testable hypothesis
 
-- Вопрос и связанные решения:
-- Варианты и одинаковые критерии:
-- Документация и точные версии:
-- Среда и исходные данные:
-- Воспроизводимые команды:
-- Результаты и ссылки на исходные данные:
-- Ограничения и непроверенное:
-- Рекомендация, компромиссы, связь с ADR:
+- Question and related decisions
+- Options and common comparison criteria
+- Documentation and exact versions
+- Environment and inputs
+- Reproducible commands
+- Results and links to raw data
+- Limitations and unverified claims
+- Recommendation, trade-offs, and related ADR
 
-Решение о внедрении согласуйте отдельно.
+Obtain separate approval for adoption.

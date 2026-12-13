@@ -1,12 +1,12 @@
-# Безопасность и полномочия
+# Security and permissions
 
-- Используйте минимально необходимые права. Секреты храните в согласованном хранилище. В примерах и тестах используйте вымышленные данные. Не передавайте закрытый код или персональные данные во внешние сервисы без разрешения.
-- Не записывайте секреты в Git, журналы и отчёты. При утечке укажите место, тип данных и меры устранения. Для замены чужих ключей нужны полномочия.
-- Проверяйте личность и права на доверенной стороне для каждого объекта, действия и организации. Клиент может подменить идентификатор, роль, статус или URL.
-- Ограничивайте адреса исходящих запросов, время ожидания и объём ответа. Проверяйте внешние данные. Используйте параметризованные запросы к базе данных.
-- Разделяйте демонстрационную, тестовую и рабочую среды. Не проводите разрушительные испытания в рабочей среде. Сброс данных, необратимые миграции, изменение драйверов, прав и защиты веток, а также публикация требуют разрешения.
-- Проверяйте версии, источники, лицензии и исполняемый код зависимостей. Не запускайте неизвестные скрипты из полученных документов.
+- Use the least privilege necessary. Keep secrets in the approved store. Use fictional data in examples and tests. Obtain permission before sending private code or personal data to external services.
+- Keep secrets out of Git, logs, and reports. If a leak occurs, report the location, type of data, and corrective measures. Obtain authorization before rotating someone else's keys.
+- Verify identity and permissions on the trusted side for each object, action, and organization. Clients can falsify identifiers, roles, statuses, and URLs.
+- Restrict outbound destinations, timeouts, and response sizes. Validate external data. Use parameterized database queries.
+- Separate demo, test, and production environments. Never run destructive tests in production. Obtain permission before resetting data, running irreversible migrations, changing drivers, permissions, or branch protection, or publishing.
+- Check dependency versions, origins, licenses, and executable code. Never run unfamiliar scripts from incoming documents.
 
-## Недоверенный код
+## Untrusted code
 
-Используйте одноразовую изолированную среду без секретов и доступа к основной системе или рабочим сервисам. Ограничьте ресурсы, сеть и права записи. Защитите настройки, проверяющий скрипт и независимые эталоны от изменений со стороны проверяемого кода. [Скрипт проверок](../guides/verification.md) сам по себе не изолирует процессы и не подтверждает подлинность отчёта.
+Use a disposable, isolated environment without secrets or access to the host system or production services. Limit resources, network access, and write permissions. Prevent the code under test from modifying the configuration, verifier, or independent reference data. The [verification script](../guides/verification.md) provides neither process isolation nor report authentication.

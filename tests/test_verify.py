@@ -12,8 +12,8 @@ import verify
 
 def policy():
     return {'version': 1, 'state': 'configured', 'protected_paths': ['AGENTS.md', '.agents', 'tests'],
-            'requirements': [{'id': 'R1', 'source': 'SPEC#1', 'description': 'Проверка', 'method': 'machine'},
-                             {'id': 'R2', 'source': 'SPEC#2', 'description': 'Ревью', 'method': 'manual'}],
+            'requirements': [{'id': 'R1', 'source': 'SPEC#1', 'description': 'Check', 'method': 'machine'},
+                             {'id': 'R2', 'source': 'SPEC#2', 'description': 'Review', 'method': 'manual'}],
             'checks': [{'id': 'unit', 'argv': [sys.executable, '-c', 'print("test")'], 'cwd': '.',
                         'timeout_seconds': 5, 'tier': 'fast', 'requirements': ['R1']},
                        {'id': 'integration', 'argv': [sys.executable, '-c', 'print("live")'], 'cwd': '.',
@@ -50,7 +50,7 @@ class VerifyTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == 'linux', 'POSIX locale')
     def test_utf8_policy_in_ascii_locale(self):
-        name = 'тест'
+        name = 'résumé'
         self.p['protected_paths'].append(name)
         (self.root / name).touch()
         self.commit()
@@ -103,7 +103,7 @@ class VerifyTests(unittest.TestCase):
         self.out.unlink()
         self.p['checks'][0]['argv'] = [sys.executable, '-c',
             f'from pathlib import Path; p=Path({str(self.out)!r}); q=p.rename({str(other)!r}); p.symlink_to(q)']
-        with self.assertRaisesRegex(ValueError, 'Подмена'):
+        with self.assertRaisesRegex(ValueError, 'Evidence directory replaced'):
             self.run_checks()
         self.assertFalse((other / 'report.json').exists())
         self.assertFalse((other / 'integration.log').exists())
@@ -270,7 +270,7 @@ class VerifyTests(unittest.TestCase):
             self.run_checks()
 
     def test_coverage(self):
-        self.p['requirements'].append({'id': 'R3', 'source': 'SPEC', 'description': 'Нет проверки', 'method': 'machine'})
+        self.p['requirements'].append({'id': 'R3', 'source': 'SPEC', 'description': 'Missing check', 'method': 'machine'})
         with self.assertRaises(ValueError):
             verify.validate(self.p)
 

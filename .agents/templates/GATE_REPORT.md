@@ -1,15 +1,15 @@
-# Приёмка этапа GATE-NN
+# GATE-NN acceptance report
 
-- Статус этапа по [правилам приёмки](../guides/gates.md)
-- Запрос на слияние, базовый и проверенный SHA
-- Среда, версии зависимостей и объём данных
-- Ссылка на отчёт `full` и SHA-256 правил проверки
+- Stage status under the [acceptance rules](../guides/gates.md)
+- Merge request, base SHA, and verified SHA
+- Environment, dependency versions, and data volume
+- Link to the `full` report and SHA-256 of the verification policy
 
-| ID требования | Команда или ручная проверка | Результат и код выхода | Доказательство | Статус |
+| Requirement ID | Command or manual check | Result and exit code | Evidence | Status |
 |---|---|---|---|---|
 | G-NN-01 | | | | NOT_RUN |
 
-- Дефекты, ограничения и причины пропуска проверок
-- Заключение независимого проверяющего
-- Решение о приёмке, ответственный и следующий этап
-- Фактический SHA после слияния и результат проверки в основном репозитории
+- Defects, limitations, and reasons for skipped checks
+- Independent reviewer's findings
+- Acceptance decision, owner, and next stage
+- Actual merge SHA and verification result in the main repository

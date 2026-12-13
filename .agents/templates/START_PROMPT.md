@@ -1,9 +1,9 @@
-# Первое задание
+# First assignment
 
-Прочитай корневой `AGENTS.md`. Учитывай требования проекта и инструкции в затронутых каталогах.
+Read the root `AGENTS.md`. Follow project requirements and instructions in affected directories.
 
-- Задача: [какое поведение нужно изменить].
-- Критерий: [пример входных данных и ожидаемый результат].
-- Ограничения: [что должно остаться без изменений].
+- Change [behavior to change].
+- Verify [sample input and expected result].
+- Preserve [what must remain unchanged].
 
-Проверь результат и укажи, какие проверки выполнил и что осталось непроверенным.
+Verify the result. Report which checks you ran and what remains unverified.

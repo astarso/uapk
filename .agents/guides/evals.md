@@ -1,23 +1,23 @@
-# Как оценить пользу инструкции
+# Evaluating an instruction
 
-Сформулируйте наблюдаемое изменение. Например, агент при локальном исправлении реже открывает руководство по CI и по-прежнему запускает нужный тест. Если требование можно надёжно проверить программно, сначала рассмотрите [автоматическую проверку](harness.md).
+Define an observable change. For example, an agent making a local fix might consult the CI guide less often while still running the relevant test. If software can reliably verify a requirement, consider an [automated check](harness.md) first.
 
-## Подготовка
+## Preparation
 
-- До запуска укажите в [плане эксперимента](../templates/EVAL.md) гипотезу, критерии успеха и недопустимые регрессии.
-- Выберите обычные задачи, пограничные случаи и задачи с передачей работы. Отложите часть примеров для проверки после доработки инструкции.
-- Подготовьте независимые тесты или критерии оценки. Для ручной оценки скройте от проверяющего вариант инструкции. Если для оценки используется модель, сначала сравните её ответы с разметкой проверяющих.
+- Before running the experiment, record the hypothesis, success criteria, and unacceptable regressions in the [plan](../templates/EVAL.md).
+- Include routine tasks, boundary cases, and handoffs. Reserve some examples for testing after revisions.
+- Prepare independent tests or assessment criteria. For manual evaluation, hide the instruction variant from reviewers. Before using a model as a judge, compare its assessments with human labels.
 
-## Сравнение
+## Comparison
 
-В отдельных копиях одинакового проекта сравните исходную и изменённую инструкцию. Зафиксируйте модель, клиент, доступные инструменты, версию кода, лимиты и среду. Оставьте неизменными требования, полномочия и тесты. Исключите доступ к предыдущим решениям и эталонной правке.
+Compare the original and revised instructions in separate copies of the same project. Record the model, client, available tools, revision, limits, and environment. Keep requirements, permissions, and tests constant. Prevent access to previous solutions and the reference patch.
 
-Чтобы измерить стоимость контекста, сравните три варианта: весь документ при старте, ссылка на него по задаче и краткая инструкция. Если из одного варианта убрали уникальное требование, отметьте это отдельно. В таком опыте меняется и доступная информация. Не удаляйте решения из реального проекта ради эксперимента.
+To measure context costs, compare loading the entire document at startup, linking to it when relevant, and providing a short instruction. If a variant omits a unique requirement, record that difference because the available information also changes. Preserve all decisions in the actual project.
 
-Перемешайте порядок запусков. Повторите каждое условие несколько раз. Учитывайте ошибки и тайм-ауты. Перенос проверки из текста в код исследуйте отдельно от изменения формулировки.
+Randomize run order. Repeat each condition several times. Count errors and timeouts. Study the effect of moving a check from prose into code separately from wording changes.
 
-## Результат
+## Results
 
-Сравните по каждой задаче корректность, регрессии, число исправлений, время, стоимость и расход входных и выходных токенов. Отдельно запишите, какие файлы агент действительно прочитал и какая часть ввода взята из кэша. Размер файла на диске не показывает расход токенов в сеансе.
+Compare correctness, regressions, revisions, time, cost, and input and output tokens for each task. Record which files the agent actually read and how much input came from cache. File size alone cannot establish session token usage.
 
-Сохраните разрешённые параметры, версии и результаты. Не записывайте секреты, закрытые инструкции и чужие данные. Отметьте недоступные метрики. Укажите число разных задач, число повторов и разброс. Если данных мало, оставьте вывод открытым. Экономия не компенсирует нарушение обязательного требования.
+Save permitted settings, versions, and results. Exclude secrets, private instructions, and other people's data. Identify unavailable metrics. Report the number of distinct tasks, repetitions, and variability. Withhold conclusions if evidence is sparse. Savings cannot justify violating a mandatory requirement.

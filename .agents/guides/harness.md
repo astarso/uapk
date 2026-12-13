@@ -1,28 +1,28 @@
-# Как выбрать проверку для проекта
+# Choosing a check
 
-Начните с ошибки, которую важно обнаружить до слияния. Запишите минимальный пример, ожидаемый результат и команду, которая воспроизводит нарушение. Сначала проверьте возможности существующих инструментов проекта.
+Start with a failure you need to catch before merging. Record a minimal example, the expected result, and a command that reproduces the failure. Check what the project's existing tools can do first.
 
-| Риск | Где проверять | Пример |
+| Risk | Where to check | Example |
 |---|---|---|
-| Недопустимое состояние | Типы и конструкторы | Нельзя создать интервал с отрицательной длиной |
-| Нарушение границы модуля | Анализ зависимостей | Доменный модуль не импортирует реализацию базы данных |
-| Несовместимое изменение API | Контрактный тест | Клиент предыдущей версии читает новый ответ |
-| Потеря данных при сбое | Интеграционный тест | После прерванного обновления доступна прежняя версия |
-| Ошибка порядка операций | Модель состояний или воспроизводимая симуляция | Повтор события не создаёт вторую запись |
-| Регрессия скорости | Измерение на фиксированных данных | Задержка остаётся в согласованном диапазоне |
-| Неоднозначное требование | Независимая оценка по явным критериям | Пользователь понимает, как восстановить работу после ошибки |
+| Invalid state | Types and constructors | An interval cannot have negative length |
+| Module boundary violation | Dependency analysis | The domain module never imports the database implementation |
+| Incompatible API change | Contract test | The previous client can read the new response |
+| Data loss on failure | Integration test | The previous version remains available after an interrupted update |
+| Incorrect operation order | State model or reproducible simulation | Replaying an event creates no duplicate record |
+| Performance regression | Benchmark on a fixed dataset | Latency stays within agreed bounds |
+| Ambiguous requirement | Independent assessment against explicit criteria | Users understand how to recover from an error |
 
-## Как проверить сам тест
+## Testing the check
 
-1. В изолированной среде воспроизведите нарушение. Убедитесь, что тест падает по ожидаемой причине.
-2. Исправьте код и повторите тест. Добавьте пограничный пример, если он проверяет другую ветвь поведения.
-3. Если тест зависит от времени или порядка событий, сохраните входные данные, начальное состояние и способ повторить последовательность.
-4. Свяжите команду с требованием в [политике проверок](verification.md). Проверьте, что пропущенный тест не засчитывается как выполненный.
+1. Reproduce the violation in isolation. Confirm that the test fails for the expected reason.
+2. Fix the code and rerun the test. Add a boundary case if it exercises a different behavior.
+3. If timing or event order matters, save the inputs, initial state, and steps to replay the sequence.
+4. Link the command to its requirement in the [verification policy](verification.md). Ensure skipped tests receive no credit.
 
-Например, для проверки совместимости API недостаточно собрать клиент. Запустите его против изменённого сервиса и проверьте результат операции. Быструю сборку можно оставить в `fast`, а сквозной сценарий включить в `full`.
+To verify API compatibility, run the client against the modified service and check the outcome. Keep a quick build in `fast` and put the end-to-end scenario in `full`.
 
-## Стоимость проверки
+## Cost
 
-Запускайте точечный тест при редактировании и полный набор на итоговой версии. Если проверка дорогая, измерьте длительность и выясните, какие нарушения она обнаруживает. Сокращайте повторную работу без потери обязательных критериев.
+Run focused tests during editing and the full suite on the final revision. For expensive checks, measure runtime and identify the failures they catch. Reduce repeated work while preserving all mandatory criteria.
 
-Для разбора сбоя обычно достаточно ID проверки, безопасной выдержки и ссылки на журнал. Храните журналы вне репозитория с ограниченным доступом. При изменении инструкций отдельно [оцените их влияние на работу агента](evals.md).
+A check ID, a sanitized excerpt, and a log link usually suffice to investigate a failure. Restrict access to logs and keep them outside the repository. When instructions change, [evaluate their effect on agent behavior](evals.md) separately.

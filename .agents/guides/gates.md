@@ -1,24 +1,24 @@
-# Приёмка по этапам
+# Staged acceptance
 
-Используйте этапы, когда следующие работы зависят от проверенного результата предыдущих. Например, переход к новой схеме хранения может зависеть от успешной проверки миграции и восстановления.
+Use stages when later work depends on a verified result. For example, adopting a new storage schema may depend on successful migration and recovery tests.
 
-## До начала этапа
+## Before a stage
 
-В [плане](../templates/GATE.md) укажите цель, зависимости, ответственного за приёмку и обязательные условия перехода. Для каждого условия определите команду или способ ручной проверки. Заранее согласуйте, где допустимы имитации внешних систем и где нужен реальный сервис.
+Record the goal, dependencies, acceptance owner, and mandatory exit criteria in the [plan](../templates/GATE.md). Define a command or manual procedure for each criterion. Agree in advance where simulations are acceptable and where a real service is required.
 
-## Завершение
+## Completing a stage
 
-1. Проверьте итоговый коммит. Если используется `verify.py`, запустите [полный набор](verification.md) из доверенной базы. Отдельно оцените ручные критерии.
-2. В [отчёте](../templates/GATE_REPORT.md) свяжите каждое условие с результатом, версией, окружением и подтверждающим материалом. Для `N/A` укажите согласованную причину.
-3. Передайте результат на независимую проверку. После разрешённого слияния сверьте итоговый SHA и повторите сквозные проверки.
+1. Check the final commit. If the project uses `verify.py`, run the [full suite](verification.md) from the trusted baseline. Assess manual criteria separately.
+2. In the [report](../templates/GATE_REPORT.md), link each criterion to its result, revision, environment, and evidence. Give the agreed reason for each `N/A`.
+3. Submit the result for independent review. After an authorized merge, verify the final SHA and repeat the end-to-end checks.
 
-| Статус этапа | Основание |
+| Stage status | Meaning |
 |---|---|
-| `NOT_STARTED` | Работа не началась |
-| `IN_PROGRESS` | Идёт реализация или проверка |
-| `READY_FOR_REVIEW` | Результаты собраны и переданы проверяющему |
-| `BLOCKED` | Отсутствует необходимое условие, доступ или решение |
-| `FAIL` | Проверка выявила нарушение обязательного требования |
-| `PASS` | Условия выполнены, результат принят и интеграция подтверждена |
+| `NOT_STARTED` | Work has yet to begin |
+| `IN_PROGRESS` | Implementation or verification is underway |
+| `READY_FOR_REVIEW` | The reviewer has received the results |
+| `BLOCKED` | A prerequisite, permission, or decision is missing |
+| `FAIL` | A check found a violation of a mandatory requirement |
+| `PASS` | The criteria are met, the reviewer has accepted the result, and integration is confirmed |
 
-Статус отдельной команды относится только к этой команде. Решение о переходе на следующий этап принимает уполномоченный проверяющий.
+A command's status applies only to that command. The authorized reviewer decides whether to proceed.

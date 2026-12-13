@@ -22,17 +22,17 @@ class AdrTests(unittest.TestCase):
         self.assertEqual(adr.check(self.folder), ({}, []))
 
     def test_create_and_number(self):
-        a = adr.create(self.folder, 'storage', 'Выбор хранилища')
-        b = adr.create(self.folder, 'api', 'Границы API', True)
+        a = adr.create(self.folder, 'storage', 'Storage choice')
+        b = adr.create(self.folder, 'api', 'API boundaries', True)
         self.assertEqual(a.name, '0001-storage.md')
         self.assertEqual(b.name, '0002-api.md')
         self.assertEqual(adr.check(self.folder)[1], [])
 
     def test_lite_default_and_full(self):
-        a = adr.create(self.folder, 'storage', 'Выбор')
-        b = adr.create(self.folder, 'api', 'Границы', lite=False)
-        self.assertNotIn('## Критерии выбора', a.read_text())
-        self.assertIn('## Критерии выбора', b.read_text())
+        a = adr.create(self.folder, 'storage', 'Choice')
+        b = adr.create(self.folder, 'api', 'Boundaries', lite=False)
+        self.assertNotIn('## Decision criteria', a.read_text())
+        self.assertIn('## Decision criteria', b.read_text())
 
     def test_examples(self):
         self.examples()
@@ -41,41 +41,41 @@ class AdrTests(unittest.TestCase):
     def test_duplicate(self):
         self.examples()
         shutil.copy(self.folder / '0001-single-snapshot.md', self.folder / '0001-duplicate.md')
-        self.assertTrue(any('повтор номера' in e for e in adr.check(self.folder)[1]))
+        self.assertTrue(any('duplicate number' in e for e in adr.check(self.folder)[1]))
 
     def test_accepted_placeholder(self):
-        file = adr.create(self.folder, 'storage', 'Хранилище')
+        file = adr.create(self.folder, 'storage', 'Storage')
         file.write_text(file.read_text().replace('proposed', 'accepted'), encoding='utf-8')
         self.assertTrue(adr.check(self.folder)[1])
 
     def test_missing_reciprocal(self):
         self.examples()
         file = self.folder / '0002-versioned-publication.md'
-        file.write_text(file.read_text().replace('Заменяет: ADR-0001', 'Заменяет: —'), encoding='utf-8')
-        self.assertTrue(any('взаимная' in e for e in adr.check(self.folder)[1]))
+        file.write_text(file.read_text().replace('Supersedes: ADR-0001', 'Supersedes: -'), encoding='utf-8')
+        self.assertTrue(any('reciprocal' in e for e in adr.check(self.folder)[1]))
 
     def test_path_traversal(self):
         with self.assertRaises(ValueError):
-            adr.create(self.folder, '../outside', 'Решение')
+            adr.create(self.folder, '../outside', 'Decision')
 
     def test_proposed_verified(self):
-        file = adr.create(self.folder, 'storage', 'Хранилище')
+        file = adr.create(self.folder, 'storage', 'Storage')
         file.write_text(file.read_text().replace('NOT_STARTED', 'VERIFIED'), encoding='utf-8')
         self.assertTrue(any('VERIFIED' in e for e in adr.check(self.folder)[1]))
 
     def test_closed_placeholder_sections(self):
-        file = adr.create(self.folder, 'storage', 'Хранилище')
-        text = file.read_text().replace('proposed', 'accepted').replace('Ответственный: TBD', 'Ответственный: X').replace('Согласование: TBD', 'Согласование: X')
-        file.write_text(re.sub(r'^TBD:.*$', '—', text, flags=re.M), encoding='utf-8')
-        self.assertTrue(any('раздел' in e for e in adr.check(self.folder)[1]))
+        file = adr.create(self.folder, 'storage', 'Storage')
+        text = file.read_text().replace('proposed', 'accepted').replace('Owner: TBD', 'Owner: X').replace('Approval: TBD', 'Approval: X')
+        file.write_text(re.sub(r'^TBD:.*$', '-', text, flags=re.M), encoding='utf-8')
+        self.assertTrue(any('section' in e for e in adr.check(self.folder)[1]))
 
     def test_verified_requires_evidence(self):
         self.examples()
         file = self.folder / '0002-versioned-publication.md'
         text = file.read_text().replace('NOT_STARTED', 'VERIFIED', 1)
         file.write_text(text, encoding='utf-8')
-        self.assertTrue(any('VERIFIED требует' in e for e in adr.check(self.folder)[1]))
-        text = text.replace('- Реализация: VERIFIED', '- Реализация: VERIFIED\n- Проверенный SHA: ' + 'a'*40 + '\n- Доказательство: CI run 123')
+        self.assertTrue(any('VERIFIED requires' in e for e in adr.check(self.folder)[1]))
+        text = text.replace('- Implementation: VERIFIED', '- Implementation: VERIFIED\n- Verified SHA: ' + 'a'*40 + '\n- Evidence: CI run 123')
         file.write_text(text, encoding='utf-8')
         self.assertEqual(adr.check(self.folder)[1], [])
 
@@ -97,21 +97,21 @@ class AdrTests(unittest.TestCase):
                 result, errors = adr.check(self.folder)
                 self.assertEqual(errors + adr.check_history(self.folder, base, result), [])
                 file = self.folder / '0002-versioned-publication.md'
-                file.write_text(file.read_text().replace('Статус: accepted', 'Статус: proposed'))
+                file.write_text(file.read_text().replace('Status: accepted', 'Status: proposed'))
                 result, _ = adr.check(self.folder)
-                self.assertTrue(any('переход' in e for e in adr.check_history(self.folder, base, result)))
+                self.assertTrue(any('transition' in e for e in adr.check_history(self.folder, base, result)))
                 file.unlink()
                 result, _ = adr.check(self.folder)
-                self.assertTrue(any('удалён' in e for e in adr.check_history(self.folder, base, result)))
+                self.assertTrue(any('deleted' in e for e in adr.check_history(self.folder, base, result)))
 
     def test_empty_duplicate_metadata(self):
-        file = adr.create(self.folder, 'cache', 'Кэш')
-        file.write_text(file.read_text().replace('- Статус:', '- Статус:\n- Статус:'))
+        file = adr.create(self.folder, 'cache', 'Cache')
+        file.write_text(file.read_text().replace('- Status:', '- Status:\n- Status:'))
         self.assertTrue(adr.check(self.folder)[1])
 
     @unittest.skipIf(os.name == 'nt', 'Symlink permissions vary')
     def test_linked_record(self):
-        file = adr.create(self.folder, 'cache', 'Кэш')
+        file = adr.create(self.folder, 'cache', 'Cache')
         original = file.rename(self.folder / 'original')
         file.symlink_to(original)
         self.assertTrue(adr.check(self.folder)[1])
@@ -124,12 +124,12 @@ class AdrTests(unittest.TestCase):
         base = self.history_base()
         (self.folder / '0003-external-api-timeouts.md').unlink()
         result, _ = adr.check(self.folder)
-        self.assertTrue(any('удалён' in e for e in adr.check_history(self.folder, base, result)))
+        self.assertTrue(any('deleted' in e for e in adr.check_history(self.folder, base, result)))
 
     def test_history_accepted_deletion(self):
         self.history_base()
         file = self.folder / '0003-external-api-timeouts.md'
-        file.write_text(file.read_text().replace('Статус: proposed', 'Статус: accepted').replace('TBD', 'уточнено'), encoding='utf-8')
+        file.write_text(file.read_text().replace('Status: proposed', 'Status: accepted').replace('TBD', 'confirmed'), encoding='utf-8')
         def git(*args):
             return subprocess.check_output(['git', '-C', str(self.folder), *args], stderr=subprocess.PIPE).decode().strip()
         git('add', '.'); git('commit', '-qm', 'accept')
@@ -137,14 +137,14 @@ class AdrTests(unittest.TestCase):
         file.unlink()
         result, errors = adr.check(self.folder)
         self.assertEqual(errors, [])
-        self.assertTrue(any('удалён' in e for e in adr.check_history(self.folder, base, result)))
+        self.assertTrue(any('deleted' in e for e in adr.check_history(self.folder, base, result)))
 
     def test_history_transition(self):
         base = self.history_base()
         file = self.folder / '0002-versioned-publication.md'
-        file.write_text(file.read_text().replace('Статус: accepted', 'Статус: proposed'), encoding='utf-8')
+        file.write_text(file.read_text().replace('Status: accepted', 'Status: proposed'), encoding='utf-8')
         result, _ = adr.check(self.folder)
-        self.assertTrue(any('переход' in e for e in adr.check_history(self.folder, base, result)))
+        self.assertTrue(any('transition' in e for e in adr.check_history(self.folder, base, result)))
 
     def test_history_unchanged(self):
         base = self.history_base()
@@ -165,8 +165,8 @@ class AdrTests(unittest.TestCase):
         f = self.folder / '0002-versioned-publication.md'
         for width in (40, 64):
             text = (adr.ROOT / '.agents/examples' / f.name).read_text(encoding='utf-8')
-            f.write_text(text.replace('NOT_STARTED', 'VERIFIED\n- Проверенный SHA: ' +
-                                      '0'*width + '\n- Доказательство: run 1'), encoding='utf-8')
+            f.write_text(text.replace('NOT_STARTED', 'VERIFIED\n- Verified SHA: ' +
+                                      '0'*width + '\n- Evidence: run 1'), encoding='utf-8')
             self.assertTrue(adr.check(self.folder)[1])
 
     def test_closed_title_placeholder(self):
@@ -187,7 +187,7 @@ class AdrTests(unittest.TestCase):
     def test_new_refuses_broken_registry(self):
         (self.folder / 'bad.md').write_text('bad')
         with self.assertRaises(ValueError):
-            adr.create(self.folder, 'storage', 'Хранилище')
+            adr.create(self.folder, 'storage', 'Storage')
 
 
 if __name__ == '__main__':

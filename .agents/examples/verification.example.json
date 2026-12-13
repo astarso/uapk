@@ -2,8 +2,8 @@
   "version": 1,
   "state": "draft",
   "requirements": [
-    {"id": "R-EX-01", "source": "docs/SPEC.md#пример", "description": "Пример: проверить инвариант хранения", "method": "machine"},
-    {"id": "R-EX-02", "source": "docs/SPEC.md#пример-ux", "description": "Пример: независимая оценка пригодности интерфейса", "method": "manual"}
+    {"id": "R-EX-01", "source": "docs/SPEC.md#example", "description": "Verify a storage invariant", "method": "machine"},
+    {"id": "R-EX-02", "source": "docs/SPEC.md#example-ux", "description": "Conduct an independent usability review", "method": "manual"}
   ],
   "checks": [
     {"id": "unit", "argv": ["python3", "-B", "-m", "unittest", "tests.test_storage.StorageContract.test_atomic_publish"], "cwd": ".", "timeout_seconds": 120, "tier": "fast", "requirements": ["R-EX-01"]},

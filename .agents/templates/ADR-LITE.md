@@ -1,35 +1,35 @@
 # ADR-{{ID}}. {{TITLE}}
 
-- Статус: proposed
-- Дата: {{DATE}}
-- Реализация: NOT_STARTED
-- Проверенный SHA: —
-- Доказательство: —
-- Ответственный: TBD
-- Согласование: TBD
-- Заменяет: —
-- Заменён: —
+- Status: proposed
+- Date: {{DATE}}
+- Implementation: NOT_STARTED
+- Verified SHA: -
+- Evidence: -
+- Owner: TBD
+- Approval: TBD
+- Supersedes: -
+- Superseded by: -
 
-## Контекст
+## Context
 
-TBD: что требуется изменить и какие ограничения действуют.
+TBD: What needs to change and which constraints apply?
 
-## Альтернативы
+## Alternatives
 
-TBD: возможные подходы и причины исключения.
+TBD: Which options did you consider and why did you rule them out?
 
-## Решение
+## Decision
 
-TBD: выбор и причина.
+TBD: What did you choose and why?
 
-## Последствия
+## Consequences
 
-TBD: плюсы, минусы, риски, границы.
+TBD: Describe benefits, drawbacks, risks, and limits.
 
-## Проверка и реализация
+## Verification and implementation
 
-TBD: инвариант, проверка, ссылка на задачу, триггер пересмотра.
+TBD: State the invariant, check, task link, and reason to revisit the decision.
 
-## Источники и связи
+## Sources and references
 
-TBD: требования, документы и связанные решения.
+TBD: Link requirements, documents, and related decisions.

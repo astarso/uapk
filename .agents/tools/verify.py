@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Исполняемые проверки проекта. PASS означает только успешный машинный набор."""
+"""Run project checks. PASS covers only the automated suite."""
 import argparse
 import hashlib
 import json
@@ -27,16 +27,16 @@ def require(ok, message):
 def unique_pairs(pairs):
     result = {}
     for key, value in pairs:
-        require(key not in result, f'Повтор ключа JSON: {key}')
+        require(key not in result, f'Duplicate JSON key: {key}')
         result[key] = value
     return result
 
 
 def read_config(path):
-    require(path.is_file(), f'Нет обычного файла: {path}')
+    require(path.is_file(), f'Expected a regular file: {path}')
     with path.open('rb') as f:
         raw = f.read(MAX_JSON + 1)
-    require(len(raw) <= MAX_JSON, 'JSON превышает 4 МиБ')
+    require(len(raw) <= MAX_JSON, 'JSON exceeds 4 MiB')
     return raw
 
 
@@ -46,7 +46,7 @@ def load(path):
 
 
 def keys(obj, expected, label):
-    require(isinstance(obj, dict) and set(obj) == set(expected.split()), f'{label}: неверный набор полей')
+    require(isinstance(obj, dict) and set(obj) == set(expected.split()), f'{label}: unexpected set of fields')
 
 
 def identifier(value):
@@ -68,46 +68,46 @@ def literal_path(value):
 
 
 def strings(values, predicate, label, empty=False):
-    require(isinstance(values, list) and (empty or bool(values)), f'{label}: нужен список')
-    require(all(predicate(v) for v in values), f'{label}: неверное значение')
-    require(len(set(values)) == len(values), f'{label}: повтор значения')
+    require(isinstance(values, list) and (empty or bool(values)), f'{label}: expected a list')
+    require(all(predicate(v) for v in values), f'{label}: invalid value')
+    require(len(set(values)) == len(values), f'{label}: duplicate value')
 
 
 def validate(policy):
-    keys(policy, 'version state requirements checks protected_paths', 'Политика')
-    require(type(policy['version']) is int and policy['version'] == 1, 'Неподдерживаемая версия')
-    require(policy['state'] in ('draft', 'configured'), 'Неизвестное состояние')
-    strings(policy['protected_paths'], literal_path, 'protected_paths (без glob)')
+    keys(policy, 'version state requirements checks protected_paths', 'Policy')
+    require(type(policy['version']) is int and policy['version'] == 1, 'Unsupported version')
+    require(policy['state'] in ('draft', 'configured'), 'Unknown state')
+    strings(policy['protected_paths'], literal_path, 'protected_paths (no glob patterns)')
     for mandatory in ('AGENTS.md', '.agents'):
-        require(mandatory in policy['protected_paths'], f'Защитите {mandatory}')
-    require(isinstance(policy['requirements'], list) and isinstance(policy['checks'], list), 'Нужны списки требований и проверок')
+        require(mandatory in policy['protected_paths'], f'Protect {mandatory}')
+    require(isinstance(policy['requirements'], list) and isinstance(policy['checks'], list), 'Expected lists of requirements and checks')
     requirements, checks = {}, {}
     for item in policy['requirements']:
-        keys(item, 'id source description method', 'Требование')
+        keys(item, 'id source description method', 'Requirement')
         rid = item['id']
-        require(identifier(rid) and rid not in requirements, 'Некорректный/повторный ID требования')
-        require(nonempty(item['source']) and nonempty(item['description']), f'{rid}: источник и описание обязательны')
-        require(item['method'] in ('machine', 'manual'), f'{rid}: неверный метод')
+        require(identifier(rid) and rid not in requirements, 'Invalid or duplicate requirement ID')
+        require(nonempty(item['source']) and nonempty(item['description']), f'{rid}: source and description are required')
+        require(item['method'] in ('machine', 'manual'), f'{rid}: invalid method')
         requirements[rid] = item
     log_names = set()
     for item in policy['checks']:
-        keys(item, 'id argv cwd timeout_seconds tier requirements', 'Проверка')
+        keys(item, 'id argv cwd timeout_seconds tier requirements', 'Check')
         cid = item['id']
-        require(identifier(cid) and cid not in checks, 'Некорректный/повторный ID проверки')
-        require(not DEVICE.match(cid) and cid.lower() not in log_names, f'{cid}: недопустимое или повторное имя лога')
+        require(identifier(cid) and cid not in checks, 'Invalid or duplicate check ID')
+        require(not DEVICE.match(cid) and cid.lower() not in log_names, f'{cid}: invalid or duplicate log filename')
         log_names.add(cid.lower())
-        require(isinstance(item['argv'], list) and item['argv'] and all(nonempty(x) for x in item['argv']), f'{cid}: нужен argv')
-        require(item['cwd'] == '.' or literal_path(item['cwd']), f'{cid}: неверный cwd')
-        require(type(item['timeout_seconds']) is int and 1 <= item['timeout_seconds'] <= 86400, f'{cid}: неверный timeout')
-        require(item['tier'] in ('fast', 'full'), f'{cid}: неверный tier')
+        require(isinstance(item['argv'], list) and item['argv'] and all(nonempty(x) for x in item['argv']), f'{cid}: argv is required')
+        require(item['cwd'] == '.' or literal_path(item['cwd']), f'{cid}: invalid cwd')
+        require(type(item['timeout_seconds']) is int and 1 <= item['timeout_seconds'] <= 86400, f'{cid}: invalid timeout')
+        require(item['tier'] in ('fast', 'full'), f'{cid}: invalid tier')
         strings(item['requirements'], identifier, cid)
-        require(all(r in requirements and requirements[r]['method'] == 'machine' for r in item['requirements']), f'{cid}: неизвестное или ручное требование')
+        require(all(r in requirements and requirements[r]['method'] == 'machine' for r in item['requirements']), f'{cid}: unknown or manual requirement')
         checks[cid] = item
     if policy['state'] == 'configured':
-        require(requirements and checks, 'Пустая настроенная политика')
-        require(any(c['tier'] == 'fast' for c in checks.values()), 'Нет fast-проверок')
+        require(requirements and checks, 'Configured policy is empty')
+        require(any(c['tier'] == 'fast' for c in checks.values()), 'No fast checks')
         covered = {r for c in checks.values() for r in c['requirements']}
-        require(covered == {r for r, item in requirements.items() if item['method'] == 'machine'}, 'Не все машинные требования покрыты')
+        require(covered == {r for r, item in requirements.items() if item['method'] == 'machine'}, 'Some automated requirements lack checks')
     return requirements, checks
 
 
@@ -121,8 +121,8 @@ def head(root):
 
 def clean(root):
     flags = git(root, 'ls-files', '-v', '-z')
-    require(not re.search(rb'(?:^|\x00)[a-zS] ', flags), 'Индекс Git: skip-worktree или assume-unchanged')
-    require(not git(root, 'for-each-ref', '--count=1', 'refs/replace/'), 'Обнаружены Git replace refs')
+    require(not re.search(rb'(?:^|\x00)[a-zS] ', flags), 'Git index contains skip-worktree or assume-unchanged entries')
+    require(not git(root, 'for-each-ref', '--count=1', 'refs/replace/'), 'Git replacement refs detected')
     return not git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none')
 
 
@@ -131,7 +131,7 @@ def overlaps(a, b):
 
 
 def protected_changes(root, base, target, paths):
-    # --no-renames: обе стороны переименования остаются видимыми.
+    # --no-renames: keep both sides of each rename visible.
     raw = git(root, 'diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', base, target, '--')
     return [p for p in raw.decode('utf-8', errors='surrogateescape').split('\x00') if p and any(overlaps(p, q) for q in paths)]
 
@@ -148,7 +148,7 @@ def digest_stream(f):
 
 
 def digest_file(path):
-    require(path.is_file(), f'Нет обычного файла: {path}')
+    require(path.is_file(), f'Expected a regular file: {path}')
     with path.open('rb') as f:
         return digest_stream(f)
 
@@ -161,8 +161,8 @@ def execute(root, item, output):
     with log.open('xb+') as f:
         try:
             cwd = (root / item['cwd']).resolve(strict=True)
-            require(cwd.is_dir() and cwd.is_relative_to(root), 'cwd вне репозитория или не каталог')
-            require('.git' not in (p.lower() for p in cwd.relative_to(root).parts), 'cwd внутри .git')
+            require(cwd.is_dir() and cwd.is_relative_to(root), 'cwd must be a directory inside the repository')
+            require('.git' not in (p.lower() for p in cwd.relative_to(root).parts), 'cwd is inside .git')
             proc = subprocess.Popen(item['argv'], cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL, shell=False, start_new_session=(os.name == 'posix'))
             try:
@@ -180,7 +180,7 @@ def execute(root, item, output):
                 result.update(status='FAIL', reason='TIMEOUT', exit_code=proc.returncode)
         except (OSError, ValueError) as exc:
             result['reason'] = str(exc)
-        # Хэшируем открытый дескриптор, даже если команда заменила путь.
+        # Hash the open file even if the command replaced the path.
         f.seek(0)
         log_hash = digest_stream(f)
         log_stat = os.fstat(f.fileno())
@@ -189,35 +189,35 @@ def execute(root, item, output):
 
 
 def run(root, policy_path, profile, base, output):
-    require(profile in ('fast', 'full'), 'Неизвестный профиль')
+    require(profile in ('fast', 'full'), 'Unknown profile')
     for part in output.absolute().parents:
         if part.name == '..':
-            require(part.parent.is_dir(), f'Нет каталога перед ..: {part.parent}')
-    require(not output.is_symlink(), '--out не должен быть симлинком')
+            require(part.parent.is_dir(), f'Missing directory before ..: {part.parent}')
+    require(not output.is_symlink(), '--out must not be a symbolic link')
     root, output = root.resolve(), output.resolve()
     require(not any(k in os.environ for k in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR')),
-            'Уберите переопределение каталога или индекса Git в окружении')
-    require(not output.is_relative_to(root), 'Каталог доказательств должен находиться вне репозитория')
-    require(Path(os.fsdecode(git(root, 'rev-parse', '--show-toplevel')).removesuffix('\n')).resolve() == root, '--root должен быть корнем Git')
+            'Remove Git directory or index overrides from the environment')
+    require(not output.is_relative_to(root), 'The evidence directory must be outside the repository')
+    require(Path(os.fsdecode(git(root, 'rev-parse', '--show-toplevel')).removesuffix('\n')).resolve() == root, '--root must point to the Git repository root')
     policy, policy_hash = load(policy_path)
     requirements, checks = validate(policy)
     target = head(root)
-    require(SHA.fullmatch(target), 'Неверный HEAD')
-    require(base is None or SHA.fullmatch(base), '--base: полный SHA')
+    require(SHA.fullmatch(target), 'Invalid HEAD')
+    require(base is None or SHA.fullmatch(base), '--base: expected a full SHA')
     if base:
-        require(git(root, 'rev-parse', '--verify', base + '^{commit}').decode().strip() == base, 'Неверный base')
+        require(git(root, 'rev-parse', '--verify', base + '^{commit}').decode().strip() == base, 'Invalid base')
         try:
             git(root, 'merge-base', '--is-ancestor', base, target)
         except subprocess.CalledProcessError as exc:
-            raise ValueError('base должен быть предком проверяемого SHA') from exc
-    require(profile != 'full' or base is not None, 'Для full нужен --base')
+            raise ValueError('base must be an ancestor of the commit under test') from exc
+    require(profile != 'full' or base is not None, 'The full profile requires --base')
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     directory = output.stat()
     log_stats = {}
 
     def check_output():
         require(output.resolve(strict=True) == output and os.path.samestat(directory, output.lstat()),
-                'Подмена каталога доказательств')
+                'Evidence directory replaced')
 
     report = {'version': 1, 'scope': 'machine-checks-only', 'profile': profile, 'sha': target, 'base': base,
               'policy_sha256': policy_hash, 'runner_sha256': digest_file(Path(__file__)), 'started_at': utc(),
@@ -256,8 +256,8 @@ def run(root, policy_path, profile, base, output):
     check_output()
     completed = {c['id'] for c in report['checks']}
     report['checks'].extend(not_run(c, report['reason'] or 'PROFILE_EXCLUDED') for c in checks.values() if c['id'] not in completed)
-    # Команда проверки может изменить ранее записанный лог. Не доверять
-    # сохранённому хэшу без повторной сверки. Это не заменяет изоляцию.
+    # A check may modify a previous log. Recompute the hash before trusting it.
+    # The process still needs isolation.
     for check in report['checks']:
         if 'log' not in check:
             continue
@@ -282,7 +282,7 @@ def run(root, policy_path, profile, base, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
-    parser.add_argument('--policy', type=Path, help='Политика доверенной базы; по умолчанию .agents/verification.json проверяемого проекта')
+    parser.add_argument('--policy', type=Path, help='Trusted baseline policy (default: .agents/verification.json in the project under test)')
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('validate')
     cmd = sub.add_parser('run')
@@ -295,9 +295,9 @@ def main():
         if args.command == 'validate':
             data, _ = load(policy)
             validate(data)
-            print('Структура корректна; состояние:', data['state'], '(не результат приёмки)')
+            print('Valid structure. State:', data['state'], '(structural validation only)')
             if data['state'] == 'draft':
-                print('Укажите требования и команды, проверьте покрытие и согласуйте configured. См. .agents/guides/verification.md')
+                print('Define requirements and commands, check coverage, and obtain approval for the configured state. See .agents/guides/verification.md')
             return 0 if data['state'] == 'configured' else 2
         result = run(args.root, policy, args.profile, args.base, args.out)
         for check in result['checks']:

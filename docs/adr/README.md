@@ -1,9 +1,9 @@
-# Архитектурные решения
+# Architectural decisions
 
-Здесь хранятся записи о значимых решениях проекта (ADR). Список записей и их статусы можно получить из корня репозитория.
+This registry holds architecture decision records (ADRs) for significant project decisions. Run the following command from the repository root to list records and their statuses.
 
 ```sh
 python3 .agents/tools/adr.py list
 ```
 
-[Как оформить решение](../../.agents/guides/adr.md) · [Краткий шаблон](../../.agents/templates/ADR-LITE.md)
+[How to record a decision](../../.agents/guides/adr.md) · [Short template](../../.agents/templates/ADR-LITE.md)

@@ -1,15 +1,15 @@
-# GATE-NN — название этапа
+# GATE-NN Stage name
 
-- Цель, границы этапа и ответственный за приёмку
-- Зависимости, входные условия и порядок работ
-- Требования и архитектурные решения
-- Доверенная версия правил проверки и обязательные команды профиля `full`
+- Goal, scope, and person responsible for acceptance
+- Dependencies, entry criteria, and sequence of work
+- Requirements and architectural decisions
+- Trusted policy revision and required `full` profile commands
 
-| ID требования | Условие приёмки | Способ проверки | Ожидаемый результат |
+| Requirement ID | Acceptance criterion | Verification method | Expected result |
 |---|---|---|---|
 | G-NN-01 | | | |
 
-- Ручные проверки и ответственные за них
-- Сценарии отказа и допустимые замены внешних сервисов
-- Кто согласует изменения проверок
-- Что передать на независимую проверку и когда разрешено слияние
+- Manual checks and their owners
+- Failure scenarios and permitted substitutes for external services
+- Who approves changes to checks
+- What to submit for independent review and when a merge is permitted

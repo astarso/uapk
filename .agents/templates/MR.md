@@ -1,25 +1,25 @@
-# [Краткое описание изменения]
+# [Brief description of the change]
 
-## Причина
+## Rationale
 
-Требование, исходное поведение, ссылка на задачу.
+State the requirement, describe the original behavior, and link to the task.
 
-## Изменения
+## Changes
 
-Что изменилось для пользователя, какие контракты или архитектурные решения затронуты.
+Explain what changes for users and which contracts or architectural decisions are affected.
 
-## Проверки
+## Verification
 
-Проверенный SHA, среда и ссылка на отчёт. Для `full` укажите базовый SHA и хэш политики.
+Include the verified SHA, environment, and report link. For `full`, include the base SHA and policy hash.
 
-| Критерий | Команда или ручная проверка | Результат | Подтверждение |
+| Criterion | Command or manual check | Result | Evidence |
 |---|---|---|---|
 | | | NOT_RUN | |
 
-## Риски
+## Risks
 
-Ограничения, пропущенные проверки, блокирующие замечания, план миграции и отката.
+Describe limitations, skipped checks, blockers, migration steps, and rollback plans.
 
-## Согласование
+## Approval
 
-Ссылка на независимую проверку итогового коммита. Отдельно укажите согласование изменений правил приёмки.
+Link to the independent review of the final commit. Document approval of any changes to acceptance rules separately.

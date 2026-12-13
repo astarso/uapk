@@ -1,33 +1,33 @@
-# ADR-0001. Хранить один снимок справочника
+# ADR-0001. Keep a single catalog snapshot
 
-- Статус: superseded
-- Дата: 2026-01-10
-- Реализация: IMPLEMENTED
-- Ответственный: владелец модуля (условный пример)
-- Согласование: условное решение владельца, 2026-01-10
-- Заменяет: —
-- Заменён: ADR-0002
+- Status: superseded
+- Date: 2026-01-10
+- Implementation: IMPLEMENTED
+- Owner: Module owner (fictional)
+- Approval: Approved by the owner on 2026-01-10 (fictional)
+- Supersedes: -
+- Superseded by: ADR-0002
 
-## Контекст
+## Context
 
-В условном сервисе справочник изначально использовался только во время периодических загрузок. Чтение при обновлении не требовалось; важна простота эксплуатации.
+The example service originally used the catalog only during scheduled imports. Readers did not need access during updates, and ease of operation was a priority.
 
-## Альтернативы
+## Alternatives
 
-Один снимок: меньше места, проще очистка. Версионируемые снимки: позволяют совместить чтение и подготовку, но требуют учёта версий и очистки.
+A single snapshot uses less space and simplifies cleanup. Versioned snapshots allow reads during preparation but require version tracking and cleanup.
 
-## Решение
+## Decision
 
-Храним один снимок и приостанавливаем чтение во время полной загрузки. Допустимо только для исходного сценария с окном обслуживания.
+Keep one snapshot and suspend reads during a full import. This works only for the original use case with a maintenance window.
 
-## Последствия
+## Consequences
 
-Меньше служебного состояния; недоступность при загрузке и необходимость повторить загрузку при сбое.
+The service tracks less state. The catalog is unavailable during imports, and failed imports must restart.
 
-## Проверка и реализация
+## Verification and implementation
 
-Проверка должна подтвердить отказ чтения во время загрузки и отсутствие частичного результата. Условное состояние IMPLEMENTED не утверждает, что испытания реально проводились.
+Check that the service rejects reads during imports and never returns partial results. The example status IMPLEMENTED makes no claim that anyone ran these tests.
 
-## Источники и связи
+## Sources and references
 
-Вымышленное требование на периодическое обновление. Решение заменено [ADR-0002](0002-versioned-publication.md) из-за появления непрерывного чтения; историческое обоснование сохранено.
+The original requirement for periodic updates is fictional. [ADR-0002](0002-versioned-publication.md) supersedes this decision because readers now need continuous access. This record preserves the original rationale.

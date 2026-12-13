@@ -3,7 +3,7 @@
   <a href="README.ru.md">Русский</a>
 </p>
 
-# UAPK — Universal Agent Project Kit
+# Universal Agent Project Kit (UAPK)
 
 **A common engineering foundation for software development with AI agents.**
 
@@ -79,7 +79,7 @@ Its scripts check only the configured commands, the structure of architecture re
 
 The scripts require **Python 3.10+ and Git**, with no third-party dependencies. You are free to choose your application's language and build system.
 
-This README is available in English and Russian. The current installation protocol, bundled engineering instructions, templates, and script messages are primarily in Russian. Choosing a README language does not change the installed instructions.
+The README is available in English and Russian. Both editions describe the same kit. The installation guide, engineering instructions, templates, and command-line messages are in English.
 
 ## Installation
 
@@ -136,7 +136,7 @@ If your project already has a decision registry or does not need one, add `--no-
 
 If a path conflict is detected, the installer exits with code `2` without overwriting files. If `AGENTS.md` or `.agents/` already exists, follow the integration procedure in [INSTALL.md](INSTALL.md): install the KIT into an empty temporary directory, compare the files, and reconcile the rules while preserving the project's requirements. Do not delete files to bypass the installer's refusal.
 
-After copying the files, complete the initial configuration and checks described in sections 3–4 of [INSTALL.md](INSTALL.md). You will not need that file for ordinary development tasks afterward.
+After copying the files, complete the initial configuration and checks described in sections 3 and 4 of [INSTALL.md](INSTALL.md). You will not need that file for ordinary development tasks afterward.
 
 ## Which instructions should you use, and when?
 

@@ -1,17 +1,17 @@
-# Оценка изменения инструкций
+# Evaluating instruction changes
 
-До запуска зафиксируйте условия сравнения.
+Record the comparison conditions before the first run.
 
-- Что меняется, какую проблему решаем и как определим успех
-- SHA обеих версий, модель, инструменты и параметры запуска
-- Источник и размер наборов для разработки и независимой проверки, сценарии отказа
-- Команды проверок, критерии ручной оценки и независимый проверяющий
-- Число повторов, лимиты и условия остановки
+- Proposed change, problem, and success criteria
+- Both commit SHAs, model, tools, and runtime settings
+- Sources and sizes of development and independent evaluation sets, including failure scenarios
+- Verification commands, manual assessment criteria, and independent reviewer
+- Repetitions, limits, and stopping conditions
 
-| Метрика | Порог | До изменения | После изменения | Данные |
+| Metric | Threshold | Before | After | Data |
 |---|---|---|---|---|
-| Доля решённых задач | | | | |
-| Число критических нарушений | | | | |
-| Затраты на одну задачу | | | | |
+| Proportion of tasks solved | | | | |
+| Critical violations | | | | |
+| Cost per task | | | | |
 
-Укажите единицы измерения, разброс результатов и обнаруженные регрессии. Запишите решение, кто его принял и при каких условиях его пересмотреть.
+Report units, variability, and regressions. Record the decision, who made it, and when to revisit it.
