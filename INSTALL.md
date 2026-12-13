@@ -6,11 +6,12 @@ Follow this procedure only when the user explicitly requests installation. Openi
 
 ## 1. Identify the source, target, and permissions
 
-- Locate the unpacked distribution root containing this `INSTALL.md`, `install.py`, `SHA256SUMS.txt`, `AGENTS.md`, and `.agents/`. Extract ZIP archives to a separate temporary directory outside the project. Reject archives with absolute paths, paths that escape the directory, or links. Never run unknown third-party installers. Checksums establish integrity but cannot establish provenance.
-- Identify the exact target root from the request and workspace. Distinguish it from the distribution root and the terminal's working directory. In a monorepo, check Git boundaries and the scope of each instruction file. If the target is ambiguous, ask for the path before writing. Source and target must be separate, nonoverlapping directories with no links in either path.
+- For both directory and ZIP sources, create a private workspace with `tempfile.mkdtemp()` or `mktemp -d` outside the source and target before writing any temporary files. Use the printed path directly in later commands. Never write it to a separate file. Keep all logs, file lists and other temporary files inside this workspace from the first check onward. Use separate, fresh subdirectories for extraction and staging. Clean up only what you created in this run.
+- Locate the unpacked distribution root containing this `INSTALL.md`, `install.py`, `SHA256SUMS.txt`, `AGENTS.md`, and `.agents/`. Before extracting anything, inspect every ZIP entry in memory. Reject absolute paths, drive prefixes, backslashes, parent traversal, links, special files and colliding destinations. If any entry fails inspection or cannot be verified, report `BLOCKED` and stop before extraction. This applies even to identical duplicates. Never filter or repair an archive to continue installation. Never run unknown third-party installers. Checksums establish integrity but cannot establish provenance.
+- Use the exact target path the user supplied. If it does not exist, pass it unchanged to the installer for a new project. Never search other directories for a matching name. Distinguish it from the distribution root and the terminal's working directory. In a monorepo, check Git boundaries and the scope of each instruction file. If the target is ambiguous, ask for the path before writing. Source and target must be separate, nonoverlapping directories with no links in either path.
 - Check for Python 3.10 or later and Git. Report missing tools. Obtain permission before installing system packages. Never claim to have installed the KIT without access to local files and a terminal.
 - Read existing project instructions, including applicable parent and nested rules, agent configuration, CI, and documentation. These rules remain in force during installation. Integrate the KIT within the target project's requirements.
-- In a Git repository, record the initial `git status --short`, branch, HEAD if present, and worktrees. After the first commit, work on a separate authorized branch. Never switch an occupied worktree, run stash, reset, or clean, or disturb other people's changes. If you cannot isolate the work safely, stop writing and explain why. Creating a repository, committing, pushing, opening a merge request, and merging each require separate permission or explicit authority under the project process.
+- In a Git repository, record the initial `git status --short`, branch, HEAD if present, and worktrees. After the first commit, install only on an authorized working branch. An existing working branch suffices. Installation alone grants no permission to create or switch branches, even at the same commit. If the current branch is the main branch or its use is unclear, stop before writing and ask the user where to work. Preserve HEAD, the index, and all pending changes. Never run stash, reset, or clean. If you cannot isolate the work safely, stop writing and explain why. Creating a repository, committing, pushing, opening a merge request, and merging each require separate permission or explicit authority under the project process.
 
 ## 2. Check for conflicts and choose an installation method
 
@@ -20,7 +21,7 @@ Run the following command from the distribution directory or supply the absolute
 python3 "/path/to/kit/install.py" --dry-run "/path/to/project"
 ```
 
-If the project already maintains an ADR registry or the owner explicitly declined a starter registry, add `--no-adr` to both the preview and installation commands. Preserve any existing `docs/adr` directory. Inspect unfamiliar contents before choosing a mode.
+If the project already maintains an ADR registry or the owner explicitly declined a starter registry, add `--no-adr` to both the preview and installation commands. Treat every existing decision registry as read-only throughout installation. Leave its contents and numbering intact. Record installation details in the report only. Never add an installation decision or a second registry. Inspect unfamiliar contents before choosing a mode.
 
 ### A. New or existing project without conflicts
 
@@ -55,15 +56,15 @@ If resolving a conflict would discard existing rules, report `BLOCKED`, or `PART
 
 ## 3. Configure the project
 
-After copying files, read the **target project's** `AGENTS.md`. Update `.agents/PROJECT.md` from authoritative project sources. Check the goal, requirements, permissions, repository, environment, commands, ADRs, and constraints. Record only confirmed facts needed for the next task. Leave unknowns as `TBD`. Never invent requirements, architecture, decision history, tasks, gates, or tests.
+After copying files, read the **target project's** `AGENTS.md`. Update `.agents/PROJECT.md` from authoritative project sources. Check the goal, requirements, permissions, repository, environment, commands, ADRs, and constraints. Record only confirmed facts needed for the next task. Reference checks by ID. If the policy has no IDs yet, link to the project file that defines the command instead of copying it. Leave unknowns as `TBD`. Never invent requirements, architecture, decision history, tasks, gates, or tests.
 
 - If you used `--no-adr`, preserve the existing registry and specify its actual path in the profile and policy's `protected_paths`. If the owner declined a registry, record that decision and omit the path. Preserve the mandatory `AGENTS.md` and `.agents` entries and all other active protected paths. On a clean installation, remove the sample `docs/adr` entry from the draft policy if that path is absent and unused. Obtain separate approval for changes to an active policy.
-- Keep a new `.agents/verification.json` in `draft` until the requirements and commands have approval. Follow `.agents/guides/verification.md` within your authority using actual requirements and commands. Never switch to `configured` just to get a passing result. Preserve existing policies.
+- For installation alone, leave the new policy in `draft` with empty `requirements` and `checks`. Adjust `protected_paths` as described above. A passing test suite alone provides no evidence that it covers a particular requirement. Follow `.agents/guides/verification.md` within your authority using actual requirements and commands. Never switch to `configured` just to get a passing result. Preserve existing policies.
 - If the user requested installation alone, stop short of application development. The profile and relevant project tests suffice for the first task. Automated acceptance can wait.
 
 ## 4. Verify and report
 
-Inspect the installed files in the target project. Confirm that required files exist, internal links resolve, and user instructions, README files, settings, ADRs, and prior edits remain intact. Compare against the initial state, including new files absent from ordinary `git diff` output. Avoid staging files solely for inspection. Check the origin and contents of any conflicting scripts before running them.
+Inspect the installed files in the target project. Confirm that required files exist, internal links resolve, and user instructions, README files, settings, ADRs, and prior edits remain intact. Compare against the initial state, including new files absent from ordinary `git diff` output. Confirm that the branch, HEAD and staged changes still match the initial snapshot. Avoid staging files solely for inspection. Check the origin and contents of any conflicting scripts before running them.
 
 Once you have verified the script, run this command from the target root.
 
@@ -79,13 +80,13 @@ If the installer created the standard ADR registry, check it.
 python3 .agents/tools/adr.py check
 ```
 
-For a compatible existing registry, use `python3 .agents/tools/adr.py --dir "actual/path" check`. For another format, use its approved validator. Report checks that are unavailable or inapplicable. Run application tests and checks with side effects only within the agreed scope. Never report a skipped check as passed.
+Inspect existing filenames, fields and headings before choosing a validator. Run `python3 .agents/tools/adr.py --dir "actual/path" check` only if the registry already follows the KIT format. For any other format, skip `adr.py`, explain why it is inapplicable, and use the project's approved validator if available. Report missing checks as `NOT_RUN`. Run application tests and checks with side effects only within the agreed scope. Never report a skipped check as passed.
 
 Include the following details in your report.
 
 - Use `INSTALLED` for a verified installation, `ALREADY_INSTALLED` for an existing installation verified without reinstalling, `BLOCKED` for incomplete work with no target changes, or `PARTIAL` for incomplete work with changes. If integration verification fails, never report `INSTALLED`.
 - Give the project path, installation method, files created or changed, rules preserved, and conflicts.
-- Report command results and exit codes. List the state of `verification.json` separately as `draft`, `configured`, or unchecked. Explain skipped checks. Installation alone cannot establish readiness for automated acceptance.
+- Report command results and exit codes. Capture each command’s own exit code before filtering or truncating its output. List the state of `verification.json` separately as `draft`, `configured`, or unchecked. Explain skipped checks. Installation alone cannot establish readiness for automated acceptance.
 - Report Git state, the actual SHA if available, unknowns, and the next step. Make no claim of acceptance or merger.
 
 **Installation ends here.** For subsequent tasks, use the target project's `AGENTS.md`. Keep this procedure out of system prompts, first assignments, and routine session startup.

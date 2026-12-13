@@ -89,7 +89,7 @@ You can ask your AI agent to install UAPK (recommended), or install it yourself.
 
 You do not need to learn the KIT's directory structure, copy files by hand, or configure its rules yourself. Your preferred agent can do this for you: Codex, Claude Code, Cursor, OpenCode, Gemini CLI, GitHub Copilot in agent mode, or another tool with access to the project files and a terminal. Support for loading project instructions depends on the tool and its configuration.
 
-1. Download the KIT ZIP archive or clone its repository. If your agent can read ZIP files, you can provide the archive directly; otherwise, extract it alongside your project, not inside it.
+1. Download the KIT ZIP archive or clone its repository. Use a trusted source. If your agent cannot inspect a ZIP archive before extraction, provide a separate checkout instead.
 2. Open **your own project** in the agent, not the KIT repository. Give the agent access to the archive or distribution directory and permission to modify your project files.
 3. Copy the following prompt and replace the placeholders with your actual paths. If you provided an archive, specify its path instead of a directory.
 
@@ -97,7 +97,13 @@ You do not need to learn the KIT's directory structure, copy files by hand, or c
 Install Universal Agent Project Kit (UAPK) in my project.
 KIT source: [path to the extracted KIT or ZIP archive]
 Target project: [path to my project's root directory]
-Read INSTALL.md from the distribution and follow its installation protocol.
+Use only these paths. A missing target is a new project. Never search other directories for a project or archive.
+Preserve the current branch, HEAD and index. Do not create or switch branches. If installation requires a branch change, stop and ask me.
+For either a directory or a ZIP, first create a private workspace outside the source and target with tempfile.mkdtemp() or mktemp -d. Print its path and use it directly without saving it to a file. Keep every temporary file there, including preflight logs and file lists. Never use fixed paths in a shared temporary directory.
+Before extracting any ZIP entry, inspect every name and file type in memory.
+If any entry has an absolute path, drive prefix, backslash, parent traversal, link, special file or duplicate destination, reject the entire archive. Report BLOCKED and stop without extracting or installing anything, even if duplicates are identical. Never skip or repair entries.
+If verification is impossible, stop. Extract into a new subdirectory of the private workspace. Never reuse or clear an existing directory.
+Read INSTALL.md from the distribution and follow its installation protocol. Leave existing decision registries read-only.
 Preserve existing instructions, settings, and my changes.
 Verify the result and report the installation status, any conflicts, and remaining configuration work.
 Do not begin application development, push changes, or merge anything.
@@ -177,6 +183,8 @@ By default, the [verification policy](.agents/verification.json) is in the `draf
 For instructions on running checks against a specific commit, see the [verification guide](.agents/guides/verification.md). A successful run confirms only the results of the selected commands. Independent review is required before merging.
 
 ## Developing the KIT
+
+To test installation and the first development task in separate agent sessions, follow the [agent evaluation procedure](docs/agent-evaluation.md).
 
 Run the tests from the root of the KIT repository.
 

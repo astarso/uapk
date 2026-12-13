@@ -24,4 +24,5 @@ When a target applies, follow the project methodology. Record the configuration,
 
 - Verify that each test detects a violation of the requirement. Investigate differences and obtain approval before updating reference data. For simulations, record the scenario, random seed, and limitations. For formal verification, list properties and assumptions.
 - Agree on the configuration for [automated checks](../guides/verification.md). Assess manual criteria separately. For instruction changes, [compare results on the same tasks](../guides/evals.md).
+- A passing check establishes only the criterion it covers. Report the scope of each result. Keep acceptance pending until an independent reviewer records a decision. A merge also requires [authorization](git.md).
 - An independent reviewer checks the changes and program behavior against requirements and ADRs. Verify that the implementation follows accepted architectural decisions. Resolve blockers before merging.
