@@ -1,10 +1,10 @@
-# Продуктовый контекст
+# Product brief
 
-- Проблема и цель:
-- Пользователи и сценарии:
-- Ценность и измеримый результат:
-- Входит в объём / не входит:
-- Ограничения, источники требований:
-- Внешние системы и данные:
-- Открытые вопросы и ответственные:
-- Критерии первого рабочего сценария:
+- Problem and goal
+- Users and scenarios
+- Value and measurable outcome
+- Scope and exclusions
+- Constraints and sources of requirements
+- External systems and data
+- Open questions and owners
+- Criteria for the first working scenario

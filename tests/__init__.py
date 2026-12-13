@@ -1,4 +1,4 @@
-"""Доступ к скриптам комплекта без установки пакета."""
+"""Import the kit scripts without installing a package."""
 from pathlib import Path
 import sys
 

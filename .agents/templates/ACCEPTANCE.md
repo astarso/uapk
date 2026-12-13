@@ -1,11 +1,11 @@
-# Матрица приёмки
+# Acceptance matrix
 
-- Проверенный SHA и среда
-- Базовый коммит, SHA-256 настроек и ссылка на отчёт `full`
-- Независимый проверяющий и критерии ручной оценки
+- Verified SHA and environment
+- Base commit, configuration SHA-256, and link to the `full` report
+- Independent reviewer and manual assessment criteria
 
-| ID | Требование | Как проверить | Ожидаемый результат | Факт и код выхода | Доказательство | Статус |
+| ID | Requirement | How to verify | Expected result | Actual result and exit code | Evidence | Status |
 |---|---|---|---|---|---|---|
 | A-001 | | | | | | NOT_RUN |
 
-Включите сценарии отказа. Для автоматических проверок используйте ID из `.agents/verification.json`. Укажите причины пропуска проверок и ограничения результатов. Изменения требований согласуйте с владельцем.
+Include failure scenarios. Reference automated checks by ID from `.agents/verification.json`. Explain skipped checks and limitations. Obtain the owner's approval for changes to requirements.

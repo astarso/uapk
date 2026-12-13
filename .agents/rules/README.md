@@ -1,22 +1,22 @@
-# Правила по задачам
+# Rules by task
 
-Открывайте только нужные разделы. Учитывайте инструкции в каталогах, которые затрагивает задача. Если правила противоречат друг другу, уточните полномочия до спорного действия.
+Read the sections relevant to the task. Follow instructions in affected directories. If documents conflict, clarify who has authority before proceeding with the disputed action.
 
-| Задача | Документ |
+| Task | Reference |
 |---|---|
-| Настроить, обновить, восстановить или удалить установленный комплект | [Обслуживание KIT](../guides/kit-lifecycle.md), [профиль](../PROJECT.md) |
-| Подготовить коммит или слияние | [Git и проверка изменений](git.md) |
-| Возобновить или передать работу | [Порядок работы](workflow.md), [форма передачи](../templates/HANDOFF.md) |
-| Принять этап | [Критерии перехода](../guides/gates.md) |
-| Выбрать архитектуру | [Вопросы для оценки рисков](architecture.md) и действующие решения проекта |
-| Оформить или пересмотреть решение | [ADR](../guides/adr.md) |
-| Определить критерии приёмки | [Качество](quality.md) |
-| Настроить или запустить `verify.py` | [Команды и отчёт](../guides/verification.md) |
-| Автоматизировать проверку | [Выбор инструмента](../guides/harness.md) |
-| Работать с данными, доступом или внешними системами | [Безопасность](security.md) |
-| Обновить документацию | [Документы и отчёты](documentation.md) |
-| Изменить интерфейс | [Интерфейс](ui.md) |
-| Разделить работу между исполнителями | [Проверка плана](../guides/coordination.md) |
-| Оценить изменения инструкций | [Эксперимент](../guides/evals.md) |
+| Configure, update, repair, or remove an installed kit | [KIT lifecycle](../guides/kit-lifecycle.md), [project profile](../PROJECT.md) |
+| Prepare a commit or merge | [Git and code review](git.md) |
+| Resume or hand over work | [Workflow](workflow.md), [handoff template](../templates/HANDOFF.md) |
+| Accept a stage | [Exit criteria](../guides/gates.md) |
+| Choose an architecture | [Risk assessment](architecture.md) and current project decisions |
+| Record or revise a decision | [ADR guide](../guides/adr.md) |
+| Define acceptance criteria | [Quality](quality.md) |
+| Configure or run `verify.py` | [Commands and reports](../guides/verification.md) |
+| Automate checks | [Choosing controls](../guides/harness.md) |
+| Handle data, access, or external systems | [Security](security.md) |
+| Update documentation | [Documents and reports](documentation.md) |
+| Change the interface | [User interface](ui.md) |
+| Divide work among contributors | [Plan validation](../guides/coordination.md) |
+| Evaluate instruction changes | [Experiment design](../guides/evals.md) |
 
-Примеры не задают требований проекта. При расхождении кода и требований уточните, какой источник действует.
+Examples do not define requirements. If code and requirements disagree, establish which source governs.

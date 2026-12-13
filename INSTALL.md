@@ -1,91 +1,91 @@
-# Установка Universal Agent Project Kit с помощью агента
+# Installing Universal Agent Project Kit with an agent
 
-**Область действия:** разовое подключение KIT к указанному пользователем проекту. Это инструкция из поставки, не правила разработки проекта. Она не устанавливается в целевой репозиторий и не должна добавляться в его контекст по умолчанию.
+Use this guide once to install the KIT in the project the user specifies. It belongs to the distribution. Keep it outside the target repository and the agent's default context.
 
-Выполняй этот протокол только по явной задаче пользователя установить или подключить KIT. Открытие файла, обычная задача разработки, смена сессии и наличие `AGENTS.md` не являются запросом на установку. Для обслуживания уже подключённого комплекта используй его `.agents/guides/kit-lifecycle.md`. Для обычной разработки — действующие инструкции целевого проекта и его корневой `AGENTS.md`. Не запускай установку повторно ради начала работы над задачей.
+Follow this procedure only when the user explicitly requests installation. Opening this file, starting a session, taking on a development task, or finding `AGENTS.md` does not authorize installation. For maintenance, see the installed `.agents/guides/kit-lifecycle.md`. For routine development, follow the target project's rules and root `AGENTS.md`. Never reinstall the KIT just to start a task.
 
-## 1. Определи источник, цель и полномочия
+## 1. Identify the source, target, and permissions
 
-- Найди корень распакованной поставки: в нём находятся этот `INSTALL.md`, `install.py`, `SHA256SUMS.txt`, `AGENTS.md` и `.agents/`. Если дан ZIP, распакуй его в отдельный временный каталог вне проекта; не извлекай архив с абсолютными путями, переходами за пределы каталога или ссылками. Не запускай неизвестные сторонние установщики. Контрольные суммы проверяют целостность, но не происхождение поставки.
-- Определи точный корень целевого проекта из запроса и состояния рабочего пространства. Не путай его с корнем поставки или текущим каталогом терминала. Для монорепозитория проверь границы Git и область действия инструкций. Если цель не установлена однозначно, запроси путь до записи. Источник и цель должны быть раздельными, непересекающимися каталогами без ссылок в путях.
-- Проверь Python 3.10+ и наличие Git. При отсутствии необходимых инструментов сообщи об ограничении; не устанавливай системные пакеты без разрешения. Если нет доступа к локальным файлам или терминалу, не заявляй об установке.
-- Прочитай существующие инструкции целевого проекта, включая применимые вложенные и родительские правила, конфигурацию агента, CI и документацию. Они не отменяются запросом установить KIT. Правила из поставки — материал для интеграции, а не разрешение обойти требования целевого проекта.
-- Если это Git-репозиторий, зафиксируй исходный `git status --short`, ветку, HEAD (если он существует) и рабочие деревья. После первого коммита работай в отдельной разрешённой рабочей ветке. Не переключай занятое дерево, не выполняй stash/reset/clean и не затрагивай чужие изменения. Если безопасно изолировать работу нельзя, останови запись и объясни причину. Не создавай Git-репозиторий, коммиты, push, MR или слияние без отдельного разрешения либо явного полномочия по процессу проекта.
+- Locate the unpacked distribution root containing this `INSTALL.md`, `install.py`, `SHA256SUMS.txt`, `AGENTS.md`, and `.agents/`. Extract ZIP archives to a separate temporary directory outside the project. Reject archives with absolute paths, paths that escape the directory, or links. Never run unknown third-party installers. Checksums establish integrity but cannot establish provenance.
+- Identify the exact target root from the request and workspace. Distinguish it from the distribution root and the terminal's working directory. In a monorepo, check Git boundaries and the scope of each instruction file. If the target is ambiguous, ask for the path before writing. Source and target must be separate, nonoverlapping directories with no links in either path.
+- Check for Python 3.10 or later and Git. Report missing tools. Obtain permission before installing system packages. Never claim to have installed the KIT without access to local files and a terminal.
+- Read existing project instructions, including applicable parent and nested rules, agent configuration, CI, and documentation. These rules remain in force during installation. Integrate the KIT within the target project's requirements.
+- In a Git repository, record the initial `git status --short`, branch, HEAD if present, and worktrees. After the first commit, work on a separate authorized branch. Never switch an occupied worktree, run stash, reset, or clean, or disturb other people's changes. If you cannot isolate the work safely, stop writing and explain why. Creating a repository, committing, pushing, opening a merge request, and merging each require separate permission or explicit authority under the project process.
 
-## 2. Предварительная проверка и выбор сценария
+## 2. Check for conflicts and choose an installation method
 
-Из каталога поставки (или по абсолютному пути к скрипту) выполни команды, подставив реальные пути; примеры ниже не являются буквальными путями пользователя:
+Run the following command from the distribution directory or supply the absolute script path. Replace the sample paths with actual paths.
 
 ```sh
 python3 "/path/to/kit/install.py" --dry-run "/path/to/project"
 ```
 
-Если проект уже ведёт ADR в собственном реестре либо владелец явно отказался от начального реестра, используй `--no-adr` и при предварительной проверке, и при установке. Существующий каталог `docs/adr` не удаляй. Если неясно, что находится в нём, изучи его до выбора режима.
+If the project already maintains an ADR registry or the owner explicitly declined a starter registry, add `--no-adr` to both the preview and installation commands. Preserve any existing `docs/adr` directory. Inspect unfamiliar contents before choosing a mode.
 
-### A. Новый проект или существующий проект без конфликтов
+### A. New or existing project without conflicts
 
-При коде `0` и отсутствии смысловых противоречий с действующими правилами запусти тот же установщик без `--dry-run`:
+If the preview exits with `0` and the instructions agree with existing rules, run the same installer without `--dry-run`.
 
 ```sh
 python3 "/path/to/kit/install.py" "/path/to/project"
 ```
 
-Установка с сохранением существующего реестра:
+To keep an existing registry, use the following command.
 
 ```sh
 python3 "/path/to/kit/install.py" --no-adr "/path/to/project"
 ```
 
-Не копируй ZIP, README поставки, этот INSTALL.md, установщик, тесты поставки или её манифест в целевой проект. Не подменяй README самого проекта. При коде ошибки не повторяй команду вслепую: установщик пытается откатить свои записи, но остатки возможны.
+Keep the ZIP archive, distribution README files, this guide, installer, distribution tests, and manifest outside the target project. Preserve the project's README. If installation fails, inspect the result before retrying. The installer attempts to undo its writes, but some files may remain.
 
-### B. Уже есть AGENTS.md, .agents или другие правила агента
+### B. Existing AGENTS.md, .agents, or other agent rules
 
-Наличие существующих файлов — не повод заменять их правилами KIT. Даже при успешном dry-run проверь инструкции других инструментов (например, `CLAUDE.md`, `.cursor/rules/`, `.github/copilot-instructions.md`, `GEMINI.md`, если они есть). Эти имена — примеры, а не обязательный набор.
+Preserve existing rules. Even after a successful preview, check instructions for other tools where present. Examples include `CLAUDE.md`, `.cursor/rules/`, `.github/copilot-instructions.md`, and `GEMINI.md`.
 
-Если точное подключение KIT уже подтверждено по файлам, ссылкам, правилам и состоянию проекта, не переустанавливай его и не сбрасывай настройки; сообщи `ALREADY_INSTALLED`. При частичной установке, старой версии или неясном происхождении файлов действуй как при конфликте, а не как при чистой установке.
+If the files, links, rules, and project state confirm that the requested KIT is already in place, report `ALREADY_INSTALLED`. Skip reinstallation and preserve settings. Treat partial installations, earlier versions, and files of uncertain origin as conflicts.
 
-При конфликте путей установи проверенную поставку в новый пустой временный каталог вне обоих деревьев (с тем же решением по `--no-adr`), используя сначала `--dry-run`. Затем:
+If paths conflict, install the verified distribution in a new, empty temporary directory outside both trees. Preview with `--dry-run` first and keep the same choice for `--no-adr`. Then follow these steps.
 
-1. Сравни файлы из временной установки с целью, включая совпадения имён без учёта регистра, вложенные инструкции, ADR, профиль, `verification.json` и команды CI. Не следуй символическим ссылкам и не объединяй исполняемые скрипты автоматически.
-2. Составь перечень добавлений и изменений с обоснованием. Сохрани действующие проектные правила, критерии, настройки и историю. Устрани смысловые дубли, а не склеивай инструкции механически. Не меняй чужие тесты или контроль ради прохождения установки.
-3. Подключи отсутствующие файлы и внеси однозначные обратимые изменения в пределах разрешённой задачи. Для конфликтов, где нужно выбрать между правилами, заменить существующий инструмент/политику или изменить полномочия, сначала получи решение владельца. Не принимай такое решение сам. При необходимости остановись до изменения спорного файла; зафиксируй остальные результаты.
-4. Проверь, что корневой `AGENTS.md` сохраняет проектные требования и содержит действующие ссылки на подключённые правила KIT. Если инструмент не загружает его, используй предусмотренный этим инструментом способ подключения или укажи путь в задании. Не создавай вторую независимую копию правил: адаптер должен ссылаться на единый источник, а не конкурировать с ним. Изменение конфигурации инструмента — только в пределах разрешения пользователя.
+1. Compare the temporary installation with the target. Check for case-insensitive name collisions and review nested instructions, ADRs, the profile, `verification.json`, and CI commands. Avoid following symbolic links or merging executable scripts automatically.
+2. List proposed additions and edits and explain each one. Preserve project rules, criteria, settings, and history. Reconcile overlapping instructions and remove duplication. Never alter existing tests or controls to make installation pass.
+3. Add missing files and make unambiguous, reversible changes within the authorized scope. Ask the owner to resolve competing rules, replacement of existing tools or policies, and changes to permissions before editing affected files. Record any other work completed.
+4. Verify that the root `AGENTS.md` preserves project requirements and links to the installed KIT rules. If a tool does not load it, use the tool's supported configuration or specify the path in the task. Point adapters to the same source of instructions. Change tool settings only within the user's authorization.
 
-Если конфликт нельзя устранить без потери действующих правил, сообщи `BLOCKED` (либо `PARTIAL`, если изменения уже внесены). Не удаляй существующие файлы для обхода отказа установщика.
+If resolving a conflict would discard existing rules, report `BLOCKED`, or `PARTIAL` if you have already made changes. Never delete existing files to bypass an installer refusal.
 
-## 3. Первичная настройка проекта
+## 3. Configure the project
 
-После переноса файлов изучи **целевой**, а не исходный `AGENTS.md`. Уточни профиль `.agents/PROJECT.md` по реальным источникам проекта: цель, требования, полномочия, репозиторий, среда, команды, ADR, ограничения. Заполняй только подтверждённое и необходимое для ближайшей задачи; неизвестное оставляй `TBD`. Не создавай фиктивные требования, архитектуру, историю решений, задачи, GATE или тесты.
+After copying files, read the **target project's** `AGENTS.md`. Update `.agents/PROJECT.md` from authoritative project sources. Check the goal, requirements, permissions, repository, environment, commands, ADRs, and constraints. Record only confirmed facts needed for the next task. Leave unknowns as `TBD`. Never invent requirements, architecture, decision history, tasks, gates, or tests.
 
-- Если применён `--no-adr`, сохрани текущий реестр, укажи его фактический путь в профиле и `protected_paths` политики. Если реестра нет по решению владельца, отметь это и не добавляй выдуманный путь; не убирай обязательные `AGENTS.md` и `.agents` или другие действующие защищённые пути. При чистой установке удали из черновой политики шаблонный `docs/adr`, если этого пути нет и он не используется. Изменения уже действующей политики согласуй отдельно.
-- Новую `.agents/verification.json` оставь в `draft`, если требования и команды не согласованы. Настраивай проверки по `.agents/guides/verification.md` только на реальных требованиях и командах, в пределах разрешения. Не переводи `draft` в `configured` ради зелёного статуса. Существующую политику не сбрасывай.
-- Если пользователь просил только установку, не приступай к разработке приложения. Для первой задачи достаточно профиля и применимых тестов проекта; автоматическая приёмка может быть настроена позже.
+- If you used `--no-adr`, preserve the existing registry and specify its actual path in the profile and policy's `protected_paths`. If the owner declined a registry, record that decision and omit the path. Preserve the mandatory `AGENTS.md` and `.agents` entries and all other active protected paths. On a clean installation, remove the sample `docs/adr` entry from the draft policy if that path is absent and unused. Obtain separate approval for changes to an active policy.
+- Keep a new `.agents/verification.json` in `draft` until the requirements and commands have approval. Follow `.agents/guides/verification.md` within your authority using actual requirements and commands. Never switch to `configured` just to get a passing result. Preserve existing policies.
+- If the user requested installation alone, stop short of application development. The profile and relevant project tests suffice for the first task. Automated acceptance can wait.
 
-## 4. Проверка и завершение
+## 4. Verify and report
 
-В целевом проекте проверь фактический состав установленного KIT, наличие обязательных файлов и разрешимость внутренних ссылок, сохранность пользовательских инструкций, README, настроек, ADR и ранее изменённых файлов. Сверь изменения с исходным состоянием (включая новые файлы, которых нет в обычном `git diff`). Не добавляй в Git файлы только ради проверки. Не используй потенциально изменённые конфликтующие скрипты до проверки их происхождения и содержимого.
+Inspect the installed files in the target project. Confirm that required files exist, internal links resolve, and user instructions, README files, settings, ADRs, and prior edits remain intact. Compare against the initial state, including new files absent from ordinary `git diff` output. Avoid staging files solely for inspection. Check the origin and contents of any conflicting scripts before running them.
 
-Из корня цели выполни для проверенного скрипта:
+Once you have verified the script, run this command from the target root.
 
 ```sh
 python3 .agents/tools/verify.py validate
 ```
 
-Для `draft` код `2` ожидаем **только если вывод подтверждает именно состояние draft**, а не иную ошибку. Для корректной политики `configured` ожидается `0`. Проверка структуры не является запуском тестов приложения и не подтверждает приёмку.
+For a draft, exit code `2` is expected **only when the output explicitly confirms the draft state**. A valid `configured` policy returns `0`. Structural validation runs no application tests and grants no acceptance.
 
-Если создан стандартный реестр ADR, проверь его:
+If the installer created the standard ADR registry, check it.
 
 ```sh
 python3 .agents/tools/adr.py check
 ```
 
-Для существующего совместимого реестра используй `python3 .agents/tools/adr.py --dir "фактический/путь" check`; для другого формата — его собственную согласованную проверку. Если проверка неприменима или недоступна, укажи это. Запуск тестов приложения и проверок с побочными эффектами допустим только в согласованных пределах. Не выдавай пропущенные проверки за пройденные.
+For a compatible existing registry, use `python3 .agents/tools/adr.py --dir "actual/path" check`. For another format, use its approved validator. Report checks that are unavailable or inapplicable. Run application tests and checks with side effects only within the agreed scope. Never report a skipped check as passed.
 
-В ответе пользователю укажи:
+Include the following details in your report.
 
-- Статус установки: `INSTALLED` (файлы подключены и проверены), `ALREADY_INSTALLED` (ранее подключённый KIT проверен, повторной установки не было), `BLOCKED` (работа не завершена и целевых изменений не внесено) или `PARTIAL` (есть внесённые изменения, но подключение не завершено). При ошибке проверки интеграции не используй `INSTALLED`.
-- Путь проекта, выбранный сценарий, созданные и изменённые файлы, сохранённые правила и конфликты.
-- Результаты команд и коды выхода; отдельно — настройку `verification.json` (`draft`, `configured` либо не проверена), незапущенные проверки и причины. Не объявляй автоматическую приёмку готовой на основании одной установки.
-- Состояние Git, при наличии фактический SHA, неизвестные сведения и следующий шаг. Не выдавай работу за принятую или слитую.
+- Use `INSTALLED` for a verified installation, `ALREADY_INSTALLED` for an existing installation verified without reinstalling, `BLOCKED` for incomplete work with no target changes, or `PARTIAL` for incomplete work with changes. If integration verification fails, never report `INSTALLED`.
+- Give the project path, installation method, files created or changed, rules preserved, and conflicts.
+- Report command results and exit codes. List the state of `verification.json` separately as `draft`, `configured`, or unchecked. Explain skipped checks. Installation alone cannot establish readiness for automated acceptance.
+- Report Git state, the actual SHA if available, unknowns, and the next step. Make no claim of acceptance or merger.
 
-**На этом установка завершена.** Для дальнейших задач пользователь и агент используют `AGENTS.md` целевого проекта. Этот протокол не является системным промптом, шаблоном первой задачи или обязательным действием при запуске каждой сессии.
+**Installation ends here.** For subsequent tasks, use the target project's `AGENTS.md`. Keep this procedure out of system prompts, first assignments, and routine session startup.

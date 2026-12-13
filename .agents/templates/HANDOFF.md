@@ -1,21 +1,21 @@
-# Передача работы
+# Handoff
 
-## Задача
+## Task
 
-- Цель, исходное поручение и ограничения
-- Выполненные требования, связанные решения и оставшиеся задачи
+- Goal, original request, and constraints
+- Requirements met, related decisions, and remaining work
 
-## Состояние репозитория
+## Repository state
 
-- Рабочий каталог, ветка, HEAD и актуальный SHA основной ветки
-- Когда сверяли удалённые ветки, открытые запросы на слияние и конфликты
-- Незакоммиченные изменения и занятые другими исполнителями файлы
+- Working directory, branch, HEAD, and current main branch SHA
+- Last check of remote branches, open merge requests, and conflicts
+- Uncommitted changes and files other contributors are editing
 
-## Продолжение работы
+## Resuming work
 
-- Как запустить проект, какие нужны разрешения и ресурсы
-- Команды и результаты проверок, ссылки на отчёты, версия правил и базовый SHA
-- Дефекты, пропущенные проверки и причины
-- Ближайший шаг, зависимости и остаток бюджета, если он ограничен
+- How to run the project, required permissions, and resources
+- Verification commands and results, report links, policy revision, and base SHA
+- Defects, skipped checks, and reasons
+- Next step, dependencies, and remaining budget if limited
 
-Не включайте секреты. Перед продолжением сверьте поручение, полномочия и состояние репозитория с первоисточниками.
+Exclude secrets. Before resuming, verify the request, permissions, and repository state against authoritative sources.

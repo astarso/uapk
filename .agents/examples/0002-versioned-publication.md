@@ -1,54 +1,54 @@
-# ADR-0002. Публиковать согласованные версии справочника и индекса
+# ADR-0002. Publish matching versions of the catalog and its index
 
-- Статус: accepted
-- Дата: 2026-02-01
-- Реализация: NOT_STARTED
-- Ответственный: владелец модуля (условный пример)
-- Согласование: условное решение владельца, 2026-02-01
-- Заменяет: ADR-0001
-- Заменён: —
+- Status: accepted
+- Date: 2026-02-01
+- Implementation: NOT_STARTED
+- Owner: Module owner (fictional)
+- Approval: Approved by the owner on 2026-02-01 (fictional)
+- Supersedes: ADR-0001
+- Superseded by: -
 
-## Контекст
+## Context
 
-В условном сервисе появилось непрерывное чтение справочника. Индекс строится отдельно и может завершиться ошибкой. Публикация новых карточек до индекса нарушает полноту поиска. Требование EX-01: при неуспешной подготовке новая версия не видна читателю. Требование EX-02: каждый ответ использует совместимые версии справочника и индекса. Долгое блокирование чтения во время построения индекса недопустимо.
+Readers now need continuous access to the catalog. A separate indexing job can fail. Publishing new entries before the index is ready would leave search results incomplete. EX-01 requires that readers never see a release if preparation fails. EX-02 requires each response to use compatible catalog and index versions. Building the index must not block reads for extended periods.
 
-Допущение: доступное хранилище позволяет атомарно заменить указатель на подготовленный выпуск; точный API ещё предстоит проверить. Принято архитектурное решение, не конкретный механизм БД.
+We assume the storage system can atomically switch a pointer to a prepared release. We still need to verify the exact API. This decision leaves the database mechanism open.
 
-## Критерии выбора
+## Decision criteria
 
-Обязательно: EX-01 и EX-02, отсутствие длинной транзакции на время внешнего построения индекса. Сравнительно: простота восстановления, дополнительное место, операционные усилия. Числовой SLA отсутствует в условии и не изобретается.
+The design must satisfy EX-01 and EX-02 and avoid holding a transaction open while an external process builds the index. Compare ease of recovery, extra storage, and operational effort. The example specifies no numerical SLA.
 
-## Альтернативы
+## Alternatives
 
-| Вариант | EX-01/02 | Последствия |
+| Option | EX-01/02 | Consequences |
 |---|---|---|
-| Один снимок с окном обслуживания | Не соответствует непрерывному чтению | Проще, но простои |
-| Транзакция вокруг всего процесса | Не подходит: внешний индекс строится длительно | Долгие блокировки и неопределённость внешнего результата |
-| Staging + атомарный указатель | Соответствует при проверке инвариантов | Две версии, очистка и fencing |
+| Single snapshot with a maintenance window | Interrupts reads | Simpler operation at the cost of downtime |
+| One transaction for the entire process | External indexing takes too long | Prolonged locks and uncertain external results |
+| Staging with an atomic pointer switch | Meets both requirements if the invariants hold | Two versions, cleanup, and fencing |
 
-## Решение
+## Decision
 
-Готовим справочник и индекс под новой идентичностью выпуска, проверяем полноту manifest, после чего атомарно переключаем указатель активного выпуска. Читатель закрепляет совместимый snapshot на время операции. Сбой staging не изменяет опубликованный указатель. Старые версии удаляем только после завершения чтения и окончания согласованного периода хранения. При недоступности требуемого атомарного механизма внедрение блокируется до пересмотра решения.
+Build the catalog and index under a new release ID. Check that the manifest is complete, then atomically switch the active release pointer. Each reader pins a consistent snapshot for the duration of its operation. A staging failure leaves the published pointer intact. Delete old versions only after readers finish and the agreed retention period expires. If the required atomic operation is unavailable, suspend implementation until we revisit the decision.
 
-## Последствия
+## Consequences
 
-Плюсы: непрерывное чтение прежней версии, воспроизводимость, безопасный отказ подготовки. Минусы: дополнительное место, очистка, контроль активных читателей и конкурирующих публикаций. Риск: устаревший исполнитель публикует выпуск после потери полномочий; требуется fencing/условное обновление. Остаточное ограничение: предыдущая версия может устареть, это контролируется отдельной политикой свежести.
+Readers retain access to a reproducible version even if preparation fails. The service needs extra storage, cleanup, and coordination among active readers and competing publishers. A worker could publish after losing authority, so publication requires fencing or a conditional update. A separate freshness policy governs how long readers may use an older release.
 
-## Проверка и реализация
+## Verification and implementation
 
-| Инвариант | Проверка | Статус |
+| Invariant | Check | Status |
 |---|---|---|
-| G1 доступно при подготовке G2 | Живое чтение во время staging | NOT_RUN |
-| Частичное G2 не опубликовано | Сбой посередине индексации | NOT_RUN |
-| Читатель не смешивает версии | Конкурентный запрос при переключении | NOT_RUN |
-| Старый worker не меняет указатель | Истечение полномочий и поздняя публикация | NOT_RUN |
+| G1 remains available while G2 is in preparation | Read live data during staging | NOT_RUN |
+| An incomplete G2 stays unpublished | Interrupt indexing halfway through | NOT_RUN |
+| Readers never mix versions | Issue a concurrent request during the switch | NOT_RUN |
+| A stale worker cannot change the pointer | Expire its authority and attempt a late publication | NOT_RUN |
 
-Переход: подготовить первый версионируемый выпуск из существующих данных, проверить совместимость читателей, переключить активный указатель. Откат — на прежний совместимый и ещё актуальный выпуск; если схема несовместима, согласовать forward-fix. Реализация не начата; команда и доказательства появятся в задаче после выбора конкретного хранилища.
+Build the first versioned release from existing data, verify reader compatibility, and switch the active pointer. Roll back to a compatible release that is still current enough. If the schema is incompatible, agree on a forward fix. Implementation has yet to begin. Add the command and evidence to the task once the team selects a storage system.
 
-## Условия пересмотра
+## When to revisit
 
-Если хранилище не обеспечивает атомарное условное переключение, доказан неприемлемый расход места или изменены требования непрерывности/согласованности, подготовить новый ADR.
+Write a new ADR if the storage system lacks an atomic conditional switch, measurements show unacceptable storage costs, or availability or consistency requirements change.
 
-## Источники и связи
+## Sources and references
 
-Вымышленные требования EX-01 и EX-02 приведены в контексте. Заменяет [ADR-0001](0001-single-snapshot.md). Согласование и данные иллюстративны; реальных экспериментов нет.
+The context describes fictional requirements EX-01 and EX-02. This decision supersedes [ADR-0001](0001-single-snapshot.md). The approval and data are illustrative. No experiments have run.

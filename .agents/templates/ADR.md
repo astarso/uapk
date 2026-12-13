@@ -1,43 +1,43 @@
 # ADR-{{ID}}. {{TITLE}}
 
-- Статус: proposed
-- Дата: {{DATE}}
-- Реализация: NOT_STARTED
-- Проверенный SHA: —
-- Доказательство: —
-- Ответственный: TBD
-- Согласование: TBD
-- Заменяет: —
-- Заменён: —
+- Status: proposed
+- Date: {{DATE}}
+- Implementation: NOT_STARTED
+- Verified SHA: -
+- Evidence: -
+- Owner: TBD
+- Approval: TBD
+- Supersedes: -
+- Superseded by: -
 
-## Контекст
+## Context
 
-TBD: проблема, фактическое состояние, требования и границы; отдельно предположения.
+TBD: Describe the problem, current state, requirements, and boundaries. List assumptions separately.
 
-## Критерии выбора
+## Decision criteria
 
-TBD: обязательные ограничения и сравнительные критерии.
+TBD: Identify mandatory constraints and criteria for comparing options.
 
-## Альтернативы
+## Alternatives
 
-TBD: реальные варианты, включая сохранение текущего подхода, если применимо; плюсы, минусы и доказательства по одинаковым критериям.
+TBD: Compare feasible options, including the status quo where applicable. Use the same criteria to assess benefits, drawbacks, and evidence.
 
-## Решение
+## Decision
 
-TBD: какой подход, где применяется, почему выбран; что исключено.
+TBD: Explain the choice, where it applies, why it fits, and what it excludes.
 
-## Последствия
+## Consequences
 
-TBD: положительные и отрицательные последствия, риски, меры и остаточные ограничения.
+TBD: Describe benefits, drawbacks, risks, mitigations, and remaining limitations.
 
-## Проверка и реализация
+## Verification and implementation
 
-TBD: инварианты, тесты, задача, совместимость, миграция/откат либо обоснованное N/A. Не отмечать VERIFIED до фактических проверок.
+TBD: List invariants, tests, the task, compatibility constraints, and migration and rollback plans. Explain any N/A entries. Mark VERIFIED only after verification.
 
-## Условия пересмотра
+## When to revisit
 
-TBD: измеримый триггер или изменение предпосылки.
+TBD: Specify a measurable trigger or a change in assumptions.
 
-## Источники и связи
+## Sources and references
 
-TBD: требования, ADR, документация точной версии, spike, MR и доказательства.
+TBD: Link requirements, ADRs, documentation for the exact version, investigations, merge requests, and evidence.

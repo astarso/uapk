@@ -1,21 +1,21 @@
-# Архитектура
+# Architecture
 
-## Контекст и границы системы
+## Context and system boundaries
 
-## Компоненты, ответственность и зависимости
+## Components, responsibilities, and dependencies
 
-## Ключевые сквозные сценарии
+## Key end-to-end scenarios
 
-## Данные и источники истины
+## Data and authoritative sources
 
-## Контракты, версии и совместимость
+## Contracts, versions, and compatibility
 
-## Безопасность и доверие
+## Security and trust
 
-## Отказы, наблюдаемость и эксплуатация
+## Failures, observability, and operations
 
-## Развёртывание и ресурсы
+## Deployment and resources
 
-## Принятые ADR и нерешённые вопросы
+## Accepted ADRs and open questions
 
-При миграции опишите текущую и целевую архитектуру отдельно. Сверьте схемы с фактическим движением данных.
+For migrations, describe the current and target architectures separately. Check diagrams against actual data flows.

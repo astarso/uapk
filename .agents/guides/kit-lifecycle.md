@@ -1,21 +1,21 @@
-# Обслуживание установленного KIT
+# Maintaining an installed KIT
 
-Это руководство действует **после подключения KIT к проекту**: для изменения настроек, обновления, восстановления или удаления. Оно не является инструкцией первого запуска агента и не запускает установку при обычной разработке. Первичная установка описана в `INSTALL.md` исходной поставки (файл не копируется в проект). Для разработки следуйте [корневому AGENTS.md](../../AGENTS.md).
+Use this guide **after installation** to configure, update, repair, or remove the KIT. Starting a session or working on an ordinary task requires no installation. For initial setup, use `INSTALL.md` in the original distribution. That file stays outside the project. For development, follow the [root AGENTS.md](../../AGENTS.md).
 
-## Настройка после подключения
+## Configuration
 
-- Убедитесь, что агент видит корневой `AGENTS.md`. Проверьте также инструкции, действующие в каталоге задачи.
-- Сохраните в [профиле](../PROJECT.md) ссылки на требования и решения владельца. Для первой задачи достаточно сведений, от которых зависит её выполнение.
-- До автоматической приёмки настройте [проверки](verification.md) и согласуйте, кто проверяет изменения правил, тестов и команд. Не сбрасывайте действующую политику при смене агента или сессии.
+- Confirm that the agent can read the root `AGENTS.md`. Check instructions in the task directory as well.
+- Link requirements and owner decisions in the [project profile](../PROJECT.md). Start with the information the first task depends on.
+- Before automating acceptance, configure [verification](verification.md) and agree on who reviews changes to rules, tests, and commands. Preserve the active policy across agents and sessions.
 
-## Если установка прервалась
+## Interrupted installation
 
-При ошибке установщик пытается убрать созданные им файлы. После аварийного завершения часть файлов может остаться. Сравните их с исходным состоянием проекта и чистой установкой в отдельный временный каталог. Удалите только подтверждённые остатки в рамках разрешённой операции, сохраните чужие изменения. Для завершения первичной установки вернитесь к `INSTALL.md` исходной поставки, сценарий интеграции при конфликте. Не запускайте установщик повторно поверх существующих файлов.
+The installer attempts to remove files it created if an error occurs. A crash may leave files behind. Compare them with the original project and a clean installation in a separate temporary directory. Remove only confirmed remnants within your authority. Preserve other people's changes. To finish installation, follow the conflict resolution procedure in the distribution's `INSTALL.md`. Never rerun the installer over existing files.
 
-## Обновление и удаление
+## Updates and removal
 
-Выполняйте эти операции только по явной задаче пользователя. Проверьте рабочее дерево, текущую ветку и действующие инструкции. Следуйте [правилам Git](../rules/git.md), сохраняйте чужие изменения.
+Proceed only at the user's explicit request. Check the working tree, current branch, and applicable instructions. Follow the [Git rules](../rules/git.md) and preserve other people's changes.
 
-Установщик не перезаписывает существующие файлы. Для обновления сравните новую версию с предыдущей и перенесите изменения в отдельной ветке. При необходимости разверните новую поставку в пустой временный каталог с предварительным `--dry-run`. Сохраните проектные настройки, команды и историю решений. Повторите проверки на исправном и заведомо ошибочном примерах. Изменения контроля требуют независимой проверки. Если старая версия ссылается на `.agents/guides/bootstrap.md`, перенесите эти ссылки на данное руководство после проверки их назначения; старый файл удаляйте только если подтверждено, что это исходный файл KIT, не содержащий необходимых проектных изменений.
+The installer refuses to overwrite files. Compare releases and apply updates on a separate branch. If necessary, preview with `--dry-run` and install the new distribution in an empty temporary directory. Preserve project settings, commands, and decision history. Repeat checks with known good and bad inputs. Changes to controls require independent review. Check the purpose of any references to `.agents/guides/bootstrap.md` before redirecting them here. Remove the old file only after confirming it belongs to the original KIT and contains no project changes worth retaining.
 
-Перед удалением замените вызовы скриптов в CI и сохраните материалы проекта. Если подключение оформлено отдельным коммитом, проверьте, можно ли отменить его через `git revert`. В остальных случаях удалите только файлы комплекта и его ссылки из общих документов. Не удаляйте общие каталоги целиком, не сбрасывайте историю и не уничтожайте ADR или пользовательские настройки. Сверьте изменения и сообщите результат.
+Before removal, replace script calls in CI and preserve project materials. If a separate commit introduced the KIT, assess whether `git revert` can undo it. Otherwise remove only KIT files and references in shared documents. Preserve shared directories, history, ADRs, and user settings. Review the changes and report the result.

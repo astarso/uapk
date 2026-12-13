@@ -1,15 +1,15 @@
-# Независимая проверка изменений
+# Independent review
 
-- Запрос на слияние, базовый и итоговый SHA:
-- Затронутые требования и архитектурные решения:
-- Проверенные сценарии и результаты:
-- Пропущенные проверки и ограничения:
-- Изменения требований, тестов или эталонов и их согласование:
+- Merge request, base SHA, and final SHA
+- Affected requirements and architectural decisions
+- Scenarios tested and results
+- Skipped checks and limitations
+- Changes to requirements, tests, or reference data and their approval
 
-| ID | Критичность | Файл и строка | Как воспроизвести | Что исправить |
+| ID | Severity | File and line | Steps to reproduce | Required fix |
 |---|---|---|---|---|
 | | | | | |
 
-Результат проверки: [PASS, FAIL или BLOCKED].
+Review outcome [PASS, FAIL, BLOCKED].
 
-Блокирующие замечания и условия повторной проверки:
+Blocking findings and conditions for another review

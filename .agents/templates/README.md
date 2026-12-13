@@ -1,22 +1,22 @@
-# Шаблоны
+# Templates
 
-Выберите форму для своей задачи. Если в проекте уже есть подходящий документ, используйте его.
+Choose the form that fits the task. Reuse an existing project document if it serves the same purpose.
 
-| Файл | Назначение |
+| File | Purpose |
 |---|---|
-| [ADR.md](ADR.md) | Полное решение |
-| [ADR-LITE.md](ADR-LITE.md) | Короткое решение |
-| [ADR-HIGH-RISK.md](ADR-HIGH-RISK.md) | Расширение для критичных решений |
-| [BRIEF.md](BRIEF.md) | Продуктовый контекст |
-| [SPEC.md](SPEC.md) | Требования |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектурное описание |
-| [ACCEPTANCE.md](ACCEPTANCE.md) | Матрица приёмки |
-| [TASK.md](TASK.md) | Задача |
-| [GATE.md](GATE.md) | Контрольный этап |
-| [GATE_REPORT.md](GATE_REPORT.md) | Фактическая приёмка этапа |
-| [MR.md](MR.md) | Запрос на слияние |
-| [REVIEW.md](REVIEW.md) | Независимая проверка |
-| [SPIKE.md](SPIKE.md) | Исследование |
-| [HANDOFF.md](HANDOFF.md) | Передача работы |
-| [START_PROMPT.md](START_PROMPT.md) | Первое задание агенту |
-| [EVAL.md](EVAL.md) | Оценка изменений инструкций |
+| [ADR.md](ADR.md) | Full decision record |
+| [ADR-LITE.md](ADR-LITE.md) | Short decision record |
+| [ADR-HIGH-RISK.md](ADR-HIGH-RISK.md) | Additional sections for high-risk decisions |
+| [BRIEF.md](BRIEF.md) | Product brief |
+| [SPEC.md](SPEC.md) | Requirements |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Architecture overview |
+| [ACCEPTANCE.md](ACCEPTANCE.md) | Acceptance matrix |
+| [TASK.md](TASK.md) | Task description |
+| [GATE.md](GATE.md) | Stage criteria |
+| [GATE_REPORT.md](GATE_REPORT.md) | Stage acceptance report |
+| [MR.md](MR.md) | Merge request |
+| [REVIEW.md](REVIEW.md) | Independent review |
+| [SPIKE.md](SPIKE.md) | Technical investigation |
+| [HANDOFF.md](HANDOFF.md) | Handoff |
+| [START_PROMPT.md](START_PROMPT.md) | First assignment for an agent |
+| [EVAL.md](EVAL.md) | Evaluation of instruction changes |

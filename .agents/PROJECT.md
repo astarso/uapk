@@ -1,25 +1,25 @@
-# Профиль проекта
+# Project profile
 
-Заполняйте по мере необходимости. Ссылайтесь на действующие источники. TBD означает, что сведения не указаны. Отсутствие решения не даёт полномочий, но позволяет продолжать независимую обратимую работу в их пределах.
+Fill in details as needed and link to current sources. TBD means the information is missing. An open question grants no additional authority. You may continue independent, reversible work within your existing authority.
 
-| Для ближайшей задачи | Источник или факт |
+| Current task | Source or fact |
 |---|---|
-| Цель, границы и требования | TBD |
-| Владельцы, полномочия, допустимые действия и данные | TBD |
-| Репозиторий, основная ветка, соглашения и язык проекта | TBD |
-| Среда, версии, подготовка и ограничения запуска | TBD |
+| Goal, scope, and requirements | TBD |
+| Owners, permissions, permitted actions and data | TBD |
+| Repository, main branch, conventions, and project language | TBD |
+| Environment, versions, setup, and runtime constraints | TBD |
 
-## Дополнительные сведения
+## Additional details
 
-| Область | Источник или решение |
+| Area | Source or decision |
 |---|---|
-| Внешние контракты, архитектура, реестр ADR и кто утверждает решения | TBD |
-| Критерии приёмки, SLA, бюджет, ручные проверки | TBD |
-| Независимая проверка, защита веток, слияние и выпуски | TBD |
-| CI или согласованная альтернатива, изоляция, тестовые данные | TBD |
-| Доверенная база проверок, кто утверждает изменения контроля | TBD |
-| Хранение исходников, данных и доказательств, доступ и сроки | TBD |
-| Этапы, параллелизм, общие ресурсы и очередь интеграции | TBD |
-| Оценка агентных инструкций, набор задач и исходные результаты | TBD |
+| External contracts, architecture, ADR registry, and decision makers | TBD |
+| Acceptance criteria, SLA, budget, and manual checks | TBD |
+| Independent review, branch protection, merges, and releases | TBD |
+| CI or approved alternative, isolation, and test data | TBD |
+| Trusted verification baseline and authority to approve changes to controls | TBD |
+| Storage, access, and retention for source code, data, and evidence | TBD |
+| Stages, parallel work, shared resources, and merge queue | TBD |
+| Agent instruction evaluations, task set, and baseline results | TBD |
 
-Состояние, команды, защищённые пути и ID проверок см. в [политике](verification.json). Для подготовки среды ссылайтесь на ID. Не копируйте команды и секреты. [Настройка проверок](guides/verification.md).
+See the [verification policy](verification.json) for status, commands, protected paths, and check IDs. Reference check IDs in setup instructions. Never copy commands or secrets here. See [verification setup](guides/verification.md).

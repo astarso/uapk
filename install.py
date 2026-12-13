@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Перенести файлы комплекта без перезаписи проекта и без изменения Git."""
+"""Install the kit without overwriting existing files or changing Git settings."""
 import argparse
 import hashlib
 import os
@@ -22,18 +22,18 @@ def inspect_path(path):
     except FileNotFoundError:
         return None
     if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise ValueError(f'Нужен путь без ссылок и перенаправлений: {path}')
+        raise ValueError(f'Expected a path without symbolic links or reparse points: {path}')
     return info
 
 
 def read_file(path, limit):
     info = inspect_path(path)
     if not info or not stat.S_ISREG(info.st_mode):
-        raise ValueError(f'Нужен обычный файл {path}')
+        raise ValueError(f'Expected a regular file at {path}')
     with path.open('rb') as stream:
         data = stream.read(limit + 1)
     if len(data) > limit:
-        raise ValueError(f'Превышен размер поставки при чтении {path}')
+        raise ValueError(f'Distribution size limit exceeded while reading {path}')
     return data
 
 
@@ -55,7 +55,7 @@ def sources():
             key = entry.name.casefold()
             if key in names or key == '.git' or key.endswith(('.', ' ')) or any(
                     c in entry.name for c in '\\:\r\n'):
-                raise ValueError(f'Непереносимое имя в поставке: {entry!r}')
+                raise ValueError(f'Nonportable filename in distribution: {entry!r}')
             names.add(key)
             info = inspect_path(entry)
             if info and stat.S_ISDIR(info.st_mode):
@@ -65,12 +65,12 @@ def sources():
 
 
 def payload():
-    # Сверяем строки с реальным деревом. Пути из манифеста не используем для доступа к ФС.
+    # Compare entries against the actual tree. Never open paths from the manifest.
     raw = read_file(ROOT / 'SHA256SUMS.txt', 128 * 1024).decode('utf-8')
     lines = raw.replace('\r\n', '\n').removesuffix('\n').split('\n')
     expected = set(lines)
     if len(expected) != len(lines):
-        raise ValueError('Повторы в SHA256SUMS.txt')
+        raise ValueError('Duplicate entries in SHA256SUMS.txt')
     files = {}
     remaining = 8 * 1024 * 1024
     for source in sources():
@@ -79,16 +79,16 @@ def payload():
         remaining -= len(data)
         line = f'{hashlib.sha256(data).hexdigest()}  ./{path.as_posix()}'
         if line not in expected:
-            raise ValueError(f'Нет записи или не совпадает контрольная сумма для {path}')
+            raise ValueError(f'Missing entry or checksum mismatch for {path}')
         expected.remove(line)
         if path.as_posix() not in DISTRIBUTION:
             files[path] = data
     if expected:
-        raise ValueError('Лишняя или повреждённая запись в SHA256SUMS.txt')
+        raise ValueError('Unexpected or corrupt entry in SHA256SUMS.txt')
     for name in ('.agents/PROJECT.md', '.agents/verification.json', '.agents/rules/README.md',
                  '.agents/tools/verify.py', '.agents/tools/adr.py', '.agents/tools/workplan.py'):
         if Path(name) not in files:
-            raise ValueError(f'В поставке отсутствует {name}')
+            raise ValueError(f'Distribution is missing {name}')
     return files
 
 
@@ -98,20 +98,20 @@ def install(target, dry_run=False, *, no_adr=False):
         del files[ADR]
     requested = Path.cwd() / target
     if not requested.is_absolute():
-        raise ValueError(f'Укажите полный путь {requested}')
+        raise ValueError(f'Provide an absolute path for {requested}')
     target = Path(requested.anchor)
     for name in requested.parts[1:]:
         if name == '..' and not target.is_dir():
-            raise ValueError(f'Нет каталога перед ..: {target}')
+            raise ValueError(f'Missing directory before ..: {target}')
         target = target.parent if name == '..' else target / name
         info = inspect_path(target)
         if info and not stat.S_ISDIR(info.st_mode):
-            raise ValueError(f'Нужен каталог проекта {target}')
+            raise ValueError(f'Expected a project directory at {target}')
     docs = target / 'docs'
     if not no_adr:
         info = inspect_path(docs)
         if info and not stat.S_ISDIR(info.st_mode):
-            raise ValueError(f'Проверьте каталог {docs}')
+            raise ValueError(f'Check the directory {docs}')
     conflicts = [target / 'AGENTS.md', target / '.agents']
     if not no_adr:
         conflicts.extend([docs, docs / 'adr'])
@@ -119,11 +119,11 @@ def install(target, dry_run=False, *, no_adr=False):
         if path.parent.exists():
             for item in path.parent.iterdir():
                 if item.name.casefold() == path.name.casefold() and not (path == docs and item.name == 'docs'):
-                    raise FileExistsError(f'{item} уже существует. Объедините правила вручную.')
+                    raise FileExistsError(f'{item} already exists. Merge the rules manually.')
     if dry_run:
         return len(files)
 
-    # Удаляем при ошибке только созданные нами объекты, каталоги — только пустые.
+    # On failure, remove only what we created and only empty directories.
     created = []
     pending = None
     shared = {target, docs, *target.parents}
@@ -140,23 +140,23 @@ def install(target, dry_run=False, *, no_adr=False):
                 created.append((dest, os.fstat(stream.fileno())))
                 pending = dest
                 if stream.write(data) != len(data):
-                    raise OSError(f'Неполная запись {dest}')
+                    raise OSError(f'Incomplete write to {dest}')
             pending = None
     except BaseException:
         for path, original in reversed(created):
             try:
                 if not os.path.samestat(original, path.lstat()):
-                    raise OSError(f'Заменён объект {path}')
+                    raise OSError(f'Object replaced at {path}')
                 if stat.S_ISDIR(original.st_mode):
                     path.rmdir()
                 else:
                     data = files[path.relative_to(target)]
                     current = read_file(path, len(data))
                     if current != data and not (path == pending and data.startswith(current)):
-                        raise OSError(f'Изменён файл {path}')
+                        raise OSError(f'File changed at {path}')
                     path.unlink()
             except (OSError, ValueError) as exc:
-                print(f'Проверьте остатки установки: {exc}', file=sys.stderr)
+                print(f'Check for files left after installation: {exc}', file=sys.stderr)
         raise
     return len(files)
 
@@ -164,18 +164,18 @@ def install(target, dry_run=False, *, no_adr=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target', type=Path)
-    parser.add_argument('--dry-run', action='store_true', help='проверить поставку и конфликты без записи')
-    parser.add_argument('--no-adr', action='store_true', help='не создавать docs/adr при наличии своего реестра')
+    parser.add_argument('--dry-run', action='store_true', help='check the distribution and detect conflicts without writing files')
+    parser.add_argument('--no-adr', action='store_true', help='skip docs/adr if you already have a registry')
     args = parser.parse_args()
     try:
         count = install(args.target, args.dry_run, no_adr=args.no_adr)
     except (OSError, ValueError, RuntimeError) as exc:
         print('BLOCKED:', exc, file=sys.stderr)
         return 2
-    print('Проверено' if args.dry_run else 'Скопировано', count, 'файлов.', args.target)
+    print('Checked' if args.dry_run else 'Copied', count, 'files.', args.target)
     if not args.dry_run:
-        print('Инструкции проекта — AGENTS.md. Профиль — .agents/PROJECT.md.')
-        print('Первичная настройка и проверка — INSTALL.md в исходной поставке (не копируется).')
+        print('See AGENTS.md for instructions and .agents/PROJECT.md for the project profile.')
+        print('For setup and verification, see INSTALL.md in the original distribution. It stays there.')
     return 0
 
 

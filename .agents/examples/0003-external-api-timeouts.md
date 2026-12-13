@@ -1,33 +1,33 @@
-# ADR-0003. Ограничить срок ожидания внешней операции
+# ADR-0003. Limit the wait for external operations
 
-- Статус: proposed
-- Дата: 2026-02-02
-- Реализация: NOT_STARTED
-- Ответственный: TBD
-- Согласование: TBD
-- Заменяет: —
-- Заменён: —
+- Status: proposed
+- Date: 2026-02-02
+- Implementation: NOT_STARTED
+- Owner: TBD
+- Approval: TBD
+- Supersedes: -
+- Superseded by: -
 
-## Контекст
+## Context
 
-Условное приложение вызывает внешний сервис внутри пользовательского запроса. При сетевом сбое запрос может удерживать ресурсы неопределённо долго. Фактический норматив задержки пока неизвестен.
+The example application calls an external service while handling a user request. A network failure can tie up resources indefinitely. The latency target is still unknown.
 
-## Альтернативы
+## Alternatives
 
-Неограниченное ожидание — проще, но плохо контролирует ресурсы. Общий deadline и ограниченные повторные попытки — требуют поддержки отмены. Фоновая операция — подходит только если контракт допускает асинхронный результат.
+Waiting indefinitely is simple but makes resource use hard to control. A shared deadline with bounded retries requires cancellation support. A background operation works only if the contract allows asynchronous results.
 
-## Решение
+## Decision
 
-Предлагается использовать общий deadline, передавать остаточный бюджет во внешние вызовы и ограничивать повторы идемпотентными операциями. Значение deadline определить после получения требований.
+We propose a single deadline for the request. Pass the remaining time to each external call and retry only idempotent operations. Set the deadline once the requirements are known.
 
-## Последствия
+## Consequences
 
-Ограничивается время удержания ресурсов, но часть медленных операций завершится отказом. Нужна понятная типизированная ошибка и проверка поведения после отмены.
+A deadline limits how long the service holds resources, but some slow operations will fail. Define a clear, typed error and verify behavior after cancellation.
 
-## Проверка и реализация
+## Verification and implementation
 
-Тесты с медленным и недоступным внешним сервисом, подтверждение отмены, отсутствие повторной неидемпотентной записи. Условие пересмотра — изменение пользовательского контракта на асинхронный. До согласования только spike.
+Test slow and unavailable services. Verify cancellation and ensure the application never repeats a non-idempotent write. Revisit this decision if the user contract becomes asynchronous. Limit work to an investigation until approval.
 
-## Источники и связи
+## Sources and references
 
-Условное описание внешней интеграции; точный норматив TBD.
+The external integration is fictional. The exact target is TBD.

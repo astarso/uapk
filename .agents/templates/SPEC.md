@@ -1,25 +1,25 @@
-# Спецификация
+# Specification
 
-## Цель и границы
+## Goal and scope
 
-## Источники требований
+## Sources of requirements
 
-## Функциональные требования
+## Functional requirements
 
-| ID | Требование | Приоритет | Источник | Критерий |
+| ID | Requirement | Priority | Source | Criterion |
 |---|---|---|---|---|
 | F-001 | TBD | TBD | TBD | TBD |
 
-## Нефункциональные требования
+## Nonfunctional requirements
 
-| ID | Требование | Условия измерения | Критерий |
+| ID | Requirement | Measurement conditions | Criterion |
 |---|---|---|---|
 | N-001 | TBD | TBD | TBD |
 
-## Данные, контракты, безопасность
+## Data, contracts, and security
 
-## Не входит в объём
+## Out of scope
 
-## Открытые решения
+## Pending decisions
 
-## Ссылки на архитектуру, ADR и приёмку
+## Links to architecture, ADRs, and acceptance criteria

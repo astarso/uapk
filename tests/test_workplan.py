@@ -29,7 +29,7 @@ class PlanTests(unittest.TestCase):
             workplan.validate(plan(task('a', ['src/**']), task('b', ['src/app'])))
 
     def test_all_four_task_graphs(self):
-        # Независимый эталон достижимости по алгоритму Флойда — Уоршелла.
+        # Independent reachability reference using the Floyd-Warshall algorithm.
         nodes = range(4)
         edges = list(permutations(nodes, 2))
         for mask in range(1 << len(edges)):
@@ -40,7 +40,7 @@ class PlanTests(unittest.TestCase):
                 reach.update((i, j) for i in nodes for j in nodes
                              if (i, k) in reach and (k, j) in reach)
             if any(i == j for i, j in reach):
-                with self.assertRaisesRegex(ValueError, 'Цикл', msg=mask):
+                with self.assertRaisesRegex(ValueError, 'Dependency cycle', msg=mask):
                     workplan.validate(plan(*tasks))
             else:
                 expected = {f'{a} / {b}' for a, b in edges
@@ -56,7 +56,7 @@ class PlanTests(unittest.TestCase):
         tasks = [task(str(i), ['src']) for i in range(100)]
         conflicts = workplan.validate(plan(*tasks))
         self.assertLess(len(conflicts), 4950)
-        self.assertIn('ограничен', conflicts[-1])
+        self.assertIn('limited', conflicts[-1])
 
     def test_oversized_graph(self):
         with self.assertRaisesRegex(ValueError, '2048'):

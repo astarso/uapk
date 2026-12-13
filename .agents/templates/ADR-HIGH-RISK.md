@@ -1,25 +1,25 @@
-# Расширение полного ADR для критичного решения
+# Additional sections for high-risk decisions
 
-Добавлять только применимые разделы в основной ADR; не дублировать метаданные.
+Add only the relevant sections to the full ADR. Keep a single set of metadata.
 
-## Модель угроз и права
+## Threat model and permissions
 
-Границы доверия, субъект/объект, данные, негативные сценарии, остаточный риск.
+Trust boundaries, actors, objects, data, negative scenarios, and residual risk.
 
-## Согласованность и отказ
+## Consistency and failure
 
-Источник истины, границы транзакций, версии, конкуренция, идемпотентность, частичная запись, восстановление, ограничения ресурсов.
+Authoritative source, transaction boundaries, versions, concurrency, idempotency, partial writes, recovery, and resource limits.
 
-## Производительность и стоимость
+## Performance and cost
 
-Норматив и источник, воспроизводимая конфигурация, реальные входные данные, нагрузка, latency, throughput, ошибки, ресурсы, допущения. Отдельно прямые и сквозные испытания.
+Target and source, reproducible configuration, real inputs, load, latency, throughput, errors, resources, and assumptions. Report component and end-to-end tests separately.
 
-## План перехода
+## Transition plan
 
-Совместимость, потребители, этапы развёртывания, миграция, backup/restore, обратимость, критерии остановки и откат/forward-fix, ответственный.
+Compatibility, consumers, rollout stages, migration, backup and recovery, reversibility, stopping criteria, rollback or forward fix, and owner.
 
-## Контроль инвариантов
+## Enforcing invariants
 
-| Инвариант | Проверка | Среда | Критерий | Доказательство |
+| Invariant | Check | Environment | Criterion | Evidence |
 |---|---|---|---|---|
 | TBD | TBD | TBD | TBD | NOT_RUN |

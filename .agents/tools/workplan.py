@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Проверка объявленных зависимостей и пересечения областей записи. Не планировщик и не lock manager."""
+"""Check declared dependencies and overlapping writes without scheduling tasks or locking resources."""
 import argparse
 from graphlib import TopologicalSorter, CycleError
 from itertools import combinations
@@ -10,24 +10,24 @@ from verify import keys, identifier, literal_path, strings, require, overlaps, l
 
 
 def validate(plan):
-    keys(plan, 'version base tasks', 'План')
-    require(type(plan['version']) is int and plan['version'] == 1, 'Неверная версия')
-    require(isinstance(plan['base'], str) and SHA.fullmatch(plan['base']), 'base: полный SHA')
-    require(isinstance(plan['tasks'], list) and plan['tasks'], 'Пустой план')
-    require(len(plan['tasks']) <= 2048, 'План превышает 2048 задач')
+    keys(plan, 'version base tasks', 'Plan')
+    require(type(plan['version']) is int and plan['version'] == 1, 'Invalid version')
+    require(isinstance(plan['base'], str) and SHA.fullmatch(plan['base']), 'base: expected a full SHA')
+    require(isinstance(plan['tasks'], list) and plan['tasks'], 'Empty plan')
+    require(len(plan['tasks']) <= 2048, 'Plan exceeds 2048 tasks')
     tasks = {}
     for task in plan['tasks']:
-        keys(task, 'id title depends_on writes resources', 'Задача')
+        keys(task, 'id title depends_on writes resources', 'Task')
         tid = task['id']
-        require(identifier(tid) and tid not in tasks and nonempty(task['title']), 'Неверный ID/название задачи')
+        require(identifier(tid) and tid not in tasks and nonempty(task['title']), 'Invalid task ID or title')
         strings(task['depends_on'], identifier, tid, empty=True)
-        strings(task['writes'], literal_path, f'{tid}: writes (без glob)', empty=True)
+        strings(task['writes'], literal_path, f'{tid}: writes (no glob patterns)', empty=True)
         strings(task['resources'], identifier, tid, empty=True)
         tasks[tid] = task
     require(sum(len(t['writes']) + len(t['resources']) for t in tasks.values()) <= 4096,
-            'План превышает 4096 объявлений путей и ресурсов')
+            'Plan exceeds 4096 path and resource declarations')
     for tid, task in tasks.items():
-        require(all(dep in tasks and dep != tid for dep in task['depends_on']), f'{tid}: неизвестная зависимость или ссылка на себя')
+        require(all(dep in tasks and dep != tid for dep in task['depends_on']), f'{tid}: unknown dependency or self-reference')
     ancestors = {}
     graph = {tid: task['depends_on'] for tid, task in tasks.items()}
     try:
@@ -37,7 +37,7 @@ def validate(plan):
                 deps.update(ancestors[dep])
             ancestors[tid] = deps
     except CycleError as exc:
-        raise ValueError(f'Цикл зависимостей: {exc.args[1]}') from exc
+        raise ValueError(f'Dependency cycle: {exc.args[1]}') from exc
     conflicts = []
     for (a, first), (b, second) in combinations(tasks.items(), 2):
         if a in ancestors[b] or b in ancestors[a]:
@@ -45,9 +45,9 @@ def validate(plan):
         path = next(((x, y) for x in first['writes'] for y in second['writes'] if overlaps(x, y)), None)
         resources = sorted(set(first['resources']) & set(second['resources']))
         if path or resources:
-            conflicts.append(f'{a} / {b}: пример пути={path}, ресурсы={resources}'[:1024])
+            conflicts.append(f'{a} / {b}: example path={path}, resources={resources}'[:1024])
             if len(conflicts) == 200:
-                conflicts.append('Список ограничен первыми 200 конфликтами. Исправьте их и повторите проверку.')
+                conflicts.append('Output limited to the first 200 conflicts. Resolve them and run the check again.')
                 break
     return conflicts
 
@@ -61,7 +61,7 @@ def main():
         conflicts = validate(plan)
         for conflict in conflicts:
             print(conflict)
-        print('CONFLICT' if conflicts else 'OK: только объявленные области и зависимости')
+        print('CONFLICT' if conflicts else 'OK: checked declared scopes and dependencies only')
         return 1 if conflicts else 0
     except (OSError, ValueError, RecursionError) as exc:
         print('BLOCKED:', exc, file=sys.stderr)

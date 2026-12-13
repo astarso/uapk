@@ -1,11 +1,11 @@
-# Документация проекта
+# Project documentation
 
-Пишите на языке проекта. Сохраняйте точное написание команд, путей и идентификаторов.
+Use the project language. Preserve the exact spelling of commands, paths, and identifiers.
 
-- В требованиях укажите ожидаемое поведение и источник. Изменения согласуйте с владельцем.
-- В архитектурном описании покажите границы системы и связи между компонентами. В ADR объясните причины выбора и последствия.
-- В инструкции дайте воспроизводимые шаги, условия запуска и ожидаемый результат. Ссылайтесь на действующие настройки вместо копирования команд в несколько файлов.
-- В отчёте укажите проверенную версию, фактические результаты, ошибки, пропущенные проверки и ограничения. Не приписывайте проекту неподтверждённые свойства или согласования.
-- В истории версий опишите, что изменилось для пользователя и какие действия нужны при обновлении.
+- State the expected behavior and source of each requirement. Obtain the owner's approval for changes.
+- Describe system boundaries and component relationships in the architecture overview. Explain the rationale and consequences of each decision in its ADR.
+- Provide reproducible steps, prerequisites, and expected results. Link to the active configuration to avoid duplicating commands across files.
+- Report the revision tested, actual results, errors, skipped checks, and limitations. Only claim properties or approvals you can substantiate.
+- Explain user-visible changes and any upgrade steps in the changelog.
 
-Если существующий документ уже отвечает на вопрос, обновите его или дайте ссылку на нужный раздел.
+If an existing document answers the question, update it or link to the relevant section.

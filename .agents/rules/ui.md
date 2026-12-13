@@ -1,7 +1,7 @@
-# Пользовательский интерфейс
+# User interface
 
-Определите, какую задачу решает пользователь. Сверьте изменения с компонентами проекта, существующими сценариями и контрактом данных.
+Identify the user's task. Check the change against project components, existing workflows, and the data contract.
 
-Проверьте основной сценарий, загрузку, пустую выдачу и ошибку. Убедитесь, что пользователь может продолжить работу после сбоя. Проверьте управление с клавиатуры, порядок фокуса, контраст и поддерживаемые размеры экрана.
+Test the main workflow, loading, empty results, and errors. Verify that users can resume work after a failure. Check keyboard navigation, focus order, contrast, and supported screen sizes.
 
-Если операция зависит от сервера, проверьте её с реальным сервисом в разрешённой среде. Подтвердите результат повторным чтением данных. Скриншот подтверждает только состояние интерфейса. Отдельно отметьте, где использовались тестовые данные или имитация сервиса.
+For operations that depend on a server, test against the real service in an authorized environment. Read the data back to confirm the result. A screenshot shows only the state of the interface. Identify any test data or simulated services you used.

@@ -1,15 +1,15 @@
-# Задача — [ожидаемый результат]
+# Task [Expected outcome]
 
-- Источник требования и ID:
-- Исходное поведение и пример ошибки:
-- Ожидаемое поведение:
-- Ограничения, затронутые модули и решения:
-- Критерии приёмки, включая негативные сценарии:
-- Команды проверок или их ID:
+- Requirement source and ID
+- Current behavior and example failure
+- Expected behavior
+- Constraints, affected modules, and relevant decisions
+- Acceptance criteria, including negative scenarios
+- Verification commands or check IDs
 
-## Если применимо
+## Where applicable
 
-- Базовый SHA, зависимости и общие ресурсы:
-- Изменения защищённых файлов и согласование:
-- План миграции и восстановления:
-- Ссылка на запрос о слиянии:
+- Base SHA, dependencies, and shared resources
+- Changes to protected files and approval
+- Migration and recovery plan
+- Merge request link

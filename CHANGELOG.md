@@ -1,18 +1,23 @@
-# История версий
+# Changelog
+
+## Unreleased
+
+- The installation guide, engineering instructions, templates, examples, and command-line messages now use English. Both README editions remain available.
+- The ADR validator expects English field names and section headings. Use a single hyphen (`-`) for an empty reference.
 
 ## V1.1.0
 
-- Добавлена отдельная инструкция `INSTALL.md` для установки через ИИ-агента, включая безопасную интеграцию в проекты с существующими правилами и проверку результата.
-- `INSTALL.md` проверяется по манифесту, но не устанавливается в проект.
-- Прежнее руководство `.agents/guides/bootstrap.md` заменено на `.agents/guides/kit-lifecycle.md`: первичное подключение отделено от обслуживания и обычной разработки. Обновлены внутренние ссылки.
-- README содержит два варианта установки, готовый запрос агенту, объяснение статусов и разграничение инструкций.
-- Сохранён запрет установщика на перезапись файлов. Переход на автоматическое объединение файлов не вводится.
+- Added `INSTALL.md` for agent-assisted installation, including integration with existing project rules and verification of the result.
+- The manifest covers `INSTALL.md`, which stays in the distribution.
+- Replaced `.agents/guides/bootstrap.md` with `.agents/guides/kit-lifecycle.md` and updated internal links. Initial installation now has separate instructions from maintenance and routine development.
+- The README covers two installation methods, a sample agent prompt, status definitions, and the scope of each instruction file.
+- The installer continues to reject overwrites and leaves file merges to the user.
 
 ## V1.0.0
 
-Первый выпуск Universal Agent Project Kit.
+First release of Universal Agent Project Kit.
 
-- Установка инструкций и настроек в новый или существующий проект с проверкой конфликтов.
-- Запуск проверок проекта в режимах `fast` и `full` с отчётом по коммиту.
-- Создание и проверка записей об архитектурных решениях.
-- Поиск конфликтов в плане параллельных задач.
+- Install instructions and settings in a new or existing project after checking for conflicts.
+- Run `fast` and `full` project checks and generate a report for a specific commit.
+- Create and validate architecture decision records.
+- Detect conflicts in parallel task plans.
