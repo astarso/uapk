@@ -22,4 +22,4 @@ Fill in details as needed and link to current sources. TBD means the information
 | Stages, parallel work, shared resources, and merge queue | TBD |
 | Agent instruction evaluations, task set, and baseline results | TBD |
 
-See the [verification policy](verification.json) for status, commands, protected paths, and check IDs. Reference check IDs in setup instructions. Never copy commands or secrets here. See [verification setup](guides/verification.md).
+See the [verification policy](verification.json) for status, commands, protected paths, and check IDs. Reference check IDs in setup instructions. Until IDs exist, link to the file that defines each command. Never copy commands or secrets here. See [verification setup](guides/verification.md).

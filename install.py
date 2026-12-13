@@ -10,6 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parent
 DISTRIBUTION = {
     '.gitattributes', '.gitignore', 'install.py', 'INSTALL.md', 'README.md', 'README.ru.md', 'CHANGELOG.md',
+    'docs/agent-evaluation.md',
     'tests/__init__.py', 'tests/test_install.py', 'tests/test_adr.py',
     'tests/test_verify.py', 'tests/test_workplan.py',
 }

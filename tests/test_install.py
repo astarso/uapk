@@ -39,6 +39,7 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(count, len(install.payload()))
         self.assertFalse((self.root / 'INSTALL.md').exists())
         self.assertFalse((self.root / 'install.py').exists())
+        self.assertFalse((self.root / 'docs/agent-evaluation.md').exists())
         self.assertFalse((self.root / '.agents/guides/bootstrap.md').exists())
         self.assertTrue((self.root / '.agents/guides/kit-lifecycle.md').is_file())
 
@@ -60,7 +61,7 @@ class InstallationTests(unittest.TestCase):
                     self.assertTrue((document.parent / path).exists(), link)
 
     def test_distribution_markdown_entry_links_resolve(self):
-        for name in ('README.md', 'README.ru.md', 'INSTALL.md', 'AGENTS.md', '.agents/rules/README.md'):
+        for name in ('README.md', 'README.ru.md', 'INSTALL.md', 'docs/agent-evaluation.md', 'AGENTS.md', '.agents/rules/README.md'):
             document = install.ROOT / name
             for link in re.findall(r'\]\(([^)]+)\)', document.read_text(encoding='utf-8')):
                 if '://' in link or link.startswith('#'):
@@ -199,6 +200,33 @@ class InstallationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'README.md'):
                 install.install(self.root)
         self.assertFalse(self.root.exists())
+
+    def test_custom_registry_and_local_rules_survive_staging(self):
+        originals = {
+            'AGENTS.md': 'Keep decisions in decisions/.',
+            '.agents/team.md': 'Keep local rules.',
+            'decisions/001-storage.md': 'Use the existing storage format.',
+            'README.md': 'Unpublished draft',
+        }
+        for name, content in originals.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding='utf-8')
+
+        for preview in (True, False):
+            with self.assertRaises(FileExistsError):
+                install.install(self.root, dry_run=preview, no_adr=True)
+
+        stage = self.root.parent / 'staging'
+        count = install.install(stage, dry_run=True, no_adr=True)
+        self.assertFalse(stage.exists())
+        self.assertEqual(install.install(stage, no_adr=True), count)
+        self.assertFalse((stage / 'docs/adr').exists())
+        self.assertTrue((stage / '.agents/tools/verify.py').is_file())
+        self.assertEqual({
+            path.relative_to(self.root).as_posix(): path.read_text(encoding='utf-8')
+            for path in self.root.rglob('*') if path.is_file()
+        }, originals)
 
     def test_existing_registry_opt_out(self):
         adr = self.root / 'docs/adr/README.md'

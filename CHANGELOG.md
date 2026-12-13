@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Both installation prompts now require a ZIP inspection before extraction and restrict installation to the supplied target. Existing decision registries remain read-only.
+- Bug fixes require evidence from the failing and passing test runs. Reports distinguish test results from independent acceptance and permission to merge.
 - The installation guide, engineering instructions, templates, examples, and command-line messages now use English. Both README editions remain available.
 - The ADR validator expects English field names and section headings. Use a single hyphen (`-`) for an empty reference.
 
