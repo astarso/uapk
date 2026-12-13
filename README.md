@@ -5,6 +5,11 @@
 
 # Universal Agent Project Kit (UAPK)
 
+> [!WARNING]
+> **UAPK is for testing only.** We are actively developing the kit and working with a group of users to identify problems. Bugs or unexpected agent behavior could damage project files or cause you to lose work.
+>
+> Keep UAPK out of your working repository for now. If you understand the risks and want to help test the kit, use an isolated copy of your project. Please report any problems you find and suggest improvements.
+
 **A common engineering foundation for software development with AI agents.**
 
 When you ask an AI agent to develop software, describing the task and getting working code is only part of the job. The agent also needs to understand how your project is structured, which constraints apply, what must remain unchanged, and how to verify that its work meets your requirements.
