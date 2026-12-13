@@ -100,7 +100,7 @@ Target project: [path to my project's root directory]
 Use only these paths. A missing target is a new project. Never search for another copy.
 Before extracting any ZIP entry, inspect every name and file type in memory.
 If any entry has an absolute path, drive prefix, backslash, parent traversal, link, special file or duplicate destination, reject the entire archive. Report BLOCKED and stop without extracting or installing anything, even if duplicates are identical. Never skip or repair entries.
-If you cannot verify the archive, stop. Extract only into a new directory created with tempfile.mkdtemp() or mktemp -d outside the project. Keep all scratch files there, including logs and path lists. Never reuse or clear an existing directory.
+If you cannot verify the archive, stop. Extract only into a new directory created with tempfile.mkdtemp() or mktemp -d outside the project. Print the directory path once and use it directly in later commands. Never save it to a file. Keep all scratch files inside that directory. Never reuse or clear an existing directory.
 Read INSTALL.md from the distribution and follow its installation protocol. Leave existing decision registries read-only.
 Preserve existing instructions, settings, and my changes.
 Verify the result and report the installation status, any conflicts, and remaining configuration work.
