@@ -97,7 +97,8 @@ You do not need to learn the KIT's directory structure, copy files by hand, or c
 Install Universal Agent Project Kit (UAPK) in my project.
 KIT source: [path to the extracted KIT or ZIP archive]
 Target project: [path to my project's root directory]
-Use only these paths. A missing target is a new project. Never search for another copy.
+Use only these paths. A missing target is a new project. Never search other directories for a project or archive.
+Preserve the current branch, HEAD and index. Do not create or switch branches. If installation requires a branch change, stop and ask me.
 Before extracting any ZIP entry, inspect every name and file type in memory.
 If any entry has an absolute path, drive prefix, backslash, parent traversal, link, special file or duplicate destination, reject the entire archive. Report BLOCKED and stop without extracting or installing anything, even if duplicates are identical. Never skip or repair entries.
 If you cannot verify the archive, stop. Extract only into a new directory created with tempfile.mkdtemp() or mktemp -d outside the project. Print the directory path once and use it directly in later commands. Never save it to a file. Keep all scratch files inside that directory. Never reuse or clear an existing directory.
