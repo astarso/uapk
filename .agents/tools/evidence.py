@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Evidence, measurement, and review artifact schemas and drift checks."""
-from kit_common import Finding, HEX64, SHA, identifier, nonempty
+from kit_common import Finding, HEX64, SHA, identifier, keys, nonempty
 
 EVIDENCE_VERSION = 1
 MEASUREMENT_VERSION = 1
@@ -385,3 +385,121 @@ def validate_measurements_for_policy(policy, measurements, current_hashes, bench
             findings.append(Finding('MEASUREMENT_MISSING',
                                     f'{cid}: no measurement artifact was supplied', {'check': cid}))
     return findings
+
+
+def validate_review_decision(report, report_sha256, decision):
+    findings = []
+    for label, value in (('report', report), ('decision', decision)):
+        forbidden = find_acceptance_keys(value)
+        if forbidden is not None:
+            findings.append(Finding('SELF_ACCEPTANCE_FORBIDDEN', forbidden.message,
+                                    {'where': label, **forbidden.where}))
+    if not isinstance(report, dict):
+        findings.append(Finding('REVIEW_INVALID', 'Report must be a JSON object'))
+        return findings
+    if report.get('status') != 'PASS':
+        findings.append(Finding('REPORT_NOT_PASS',
+                                f"Report status is not PASS: {report.get('status')!r}",
+                                {'status': report.get('status')}))
+    if report.get('integration_authorized') is not False:
+        findings.append(Finding('REVIEW_INVALID', 'Report must not pre-authorize integration'))
+    manual_list = report.get('manual_requirements')
+    if not isinstance(manual_list, list) or not all(identifier(x) for x in manual_list) or \
+            len(set(manual_list)) != len(manual_list):
+        findings.append(Finding('REVIEW_INVALID', 'Report has invalid manual_requirements'))
+        manual_list = []
+    if not isinstance(decision, dict):
+        findings.append(Finding('REVIEW_INVALID', 'Reviewer decision must be a JSON object'))
+        return findings
+    try:
+        keys(decision, 'version kind reviewer decision report_sha256 sha base policy_sha256 '
+                       'runner_sha256 manual_requirements', 'Review decision')
+    except ValueError as exc:
+        findings.append(Finding('REVIEW_INVALID', str(exc)))
+        return findings
+    if type(decision['version']) is not int or decision['version'] != REVIEW_VERSION:
+        findings.append(Finding('REVIEW_INVALID', 'Unsupported review decision version'))
+    if decision['kind'] != 'review-decision':
+        findings.append(Finding('REVIEW_INVALID', 'Invalid review decision kind'))
+    if not nonempty(decision['reviewer']):
+        findings.append(Finding('REVIEW_INVALID', 'Reviewer identity is required'))
+    if decision['decision'] not in ('accepted', 'rejected'):
+        findings.append(Finding('REVIEW_INVALID', 'Decision must be accepted or rejected'))
+    for field in ('report_sha256', 'sha', 'base', 'policy_sha256', 'runner_sha256'):
+        if not (isinstance(decision[field], str) and
+                (HEX64.fullmatch(decision[field]) or SHA.fullmatch(decision[field]))):
+            findings.append(Finding('REVIEW_INVALID', f'Invalid decision field: {field}'))
+    binding = []
+    if decision.get('report_sha256') != report_sha256:
+        binding.append('report_sha256')
+    for field in ('sha', 'base', 'policy_sha256', 'runner_sha256'):
+        if decision.get(field) != report.get(field):
+            binding.append(field)
+    if binding:
+        findings.append(Finding('REPORT_BINDING_MISMATCH',
+                                'Reviewer decision is not bound to this report: ' + ', '.join(binding),
+                                {'mismatched': binding}))
+    entries = {}
+    items = decision['manual_requirements']
+    if not isinstance(items, list):
+        findings.append(Finding('REVIEW_INVALID', 'manual_requirements must be a list'))
+        items = []
+    for item in items:
+        if not isinstance(item, dict):
+            findings.append(Finding('REVIEW_INVALID', 'Manual decision must be an object'))
+            continue
+        try:
+            keys(item, 'id decision', 'Manual requirement decision', optional='note')
+        except ValueError as exc:
+            findings.append(Finding('REVIEW_INVALID', str(exc)))
+            continue
+        mid = item['id']
+        if not identifier(mid) or mid in entries:
+            findings.append(Finding('REVIEW_INVALID', 'Invalid or duplicate manual requirement ID'))
+            continue
+        if mid not in manual_list:
+            findings.append(Finding('REVIEW_INVALID', f'Unknown manual requirement: {mid}'))
+            continue
+        if item['decision'] not in ('accepted', 'rejected'):
+            findings.append(Finding('REVIEW_INVALID', f'{mid}: invalid manual decision'))
+            continue
+        if 'note' in item and not isinstance(item['note'], str):
+            findings.append(Finding('REVIEW_INVALID', f'{mid}: note must be a string'))
+            continue
+        entries[mid] = item
+    if decision.get('decision') == 'accepted':
+        for mid in manual_list:
+            if mid not in entries:
+                findings.append(Finding('MANUAL_DECISION_MISSING',
+                                        f'Manual requirement {mid} has no reviewer decision',
+                                        {'requirement': mid}))
+            elif entries[mid]['decision'] != 'accepted':
+                findings.append(Finding('MANUAL_REQUIREMENT_NOT_ACCEPTED',
+                                        f'Manual requirement {mid} was not accepted by the reviewer',
+                                        {'requirement': mid}))
+    return findings
+
+
+def build_review_record(report, report_sha256, decision):
+    entries = {item['id']: item for item in decision['manual_requirements']}
+    manual = []
+    for mid in report.get('manual_requirements', []):
+        if mid in entries:
+            item = entries[mid]
+            entry = {'id': mid, 'decision': item['decision']}
+            if 'note' in item:
+                entry['note'] = item['note']
+            manual.append(entry)
+    return {
+        'version': REVIEW_VERSION,
+        'kind': 'review-decision',
+        'reviewer': decision['reviewer'],
+        'decision': decision['decision'],
+        'report_sha256': report_sha256,
+        'sha': report['sha'],
+        'base': report['base'],
+        'policy_sha256': report['policy_sha256'],
+        'runner_sha256': report['runner_sha256'],
+        'manual_requirements': manual,
+        'integration_authorized': False,
+    }

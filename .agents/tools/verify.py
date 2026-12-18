@@ -337,6 +337,22 @@ def run_replay(root, policy_path, evidence_path, output):
                                   policy=policy, policy_hash=policy_hash, catalog=catalog, target=target)
 
 
+def review(report_path, decision_path, output):
+    report, report_sha256 = load(report_path)
+    decision, _ = load(decision_path)
+    findings = evidence.validate_review_decision(report, report_sha256, decision)
+    if findings:
+        raise ValueError('REVIEW_BLOCKED: ' + '; '.join(f'{item.code}: {item.message}' for item in findings))
+    record = evidence.build_review_record(report, report_sha256, decision)
+    output = Path(output)
+    require(not output.is_symlink(), '--out must not be a symbolic link')
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    with (output / 'review.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
+        json.dump(record, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    return record
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
@@ -356,6 +372,10 @@ def main():
     cmd.add_argument('--out', type=Path, required=True)
     cmd = sub.add_parser('replay')
     cmd.add_argument('--evidence', type=Path, required=True)
+    cmd.add_argument('--out', type=Path, required=True)
+    cmd = sub.add_parser('review')
+    cmd.add_argument('--report', type=Path, required=True)
+    cmd.add_argument('--decision', type=Path, required=True)
     cmd.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     policy = args.policy or args.root / '.agents/verification.json'
@@ -381,6 +401,10 @@ def main():
             print(result['status'], 'replay', result['reason'] or '',
                   f"records={len(result['records'])}", args.out / 'report.json')
             return 0 if result['status'] == 'PASS' else 2
+        if args.command == 'review':
+            record = review(args.report, args.decision, args.out)
+            print('REVIEW', record['decision'], record['reviewer'], args.out / 'review.json')
+            return 0
         result = run(args.root, policy, args.profile, args.base, args.out,
                      plan_path=args.plan, task_id=args.task, evidence_paths=args.evidence)
         for check in result['checks']:

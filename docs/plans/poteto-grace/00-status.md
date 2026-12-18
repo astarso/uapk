@@ -10,7 +10,7 @@
 - [x] Slice 2 — playbook evidence rules and drift gates (STALE/UNPROVED/ORPHAN, self-acceptance, bug-fix chain)
 - [x] Slice 3 — measure command and full-profile measure gate
 - [x] Slice 4 — replay subcommand
-- [ ] Slice 5 — review/acceptance subcommand
+- [x] Slice 5 — review/acceptance subcommand
 - [ ] Slice 6 — docs, examples, principles, installer, checksums, ADR
 - [ ] Slice 7 — hardening, full suite, handoff evidence
 

@@ -13,7 +13,7 @@ DISTRIBUTION = {
     'docs/agent-evaluation.md',
     'tests/__init__.py', 'tests/test_install.py', 'tests/test_adr.py',
     'tests/test_verify.py', 'tests/test_workplan.py', 'tests/test_playbooks.py', 'tests/test_measure.py',
-    'tests/test_replay.py',
+    'tests/test_replay.py', 'tests/test_review.py',
 }
 ADR = Path('docs/adr/README.md')
 
