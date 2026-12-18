@@ -3,8 +3,11 @@ import unittest
 import workplan
 
 
-def task(tid, writes, deps=None, resources=None):
-    return {'id': tid, 'title': tid, 'depends_on': deps or [], 'writes': writes, 'resources': resources or []}
+def task(tid, writes, deps=None, resources=None, playbook=None):
+    item = {'id': tid, 'title': tid, 'depends_on': deps or [], 'writes': writes, 'resources': resources or []}
+    if playbook is not None:
+        item['playbook'] = playbook
+    return item
 
 
 def plan(*tasks):
@@ -77,3 +80,8 @@ class PlanTests(unittest.TestCase):
     def test_duplicate(self):
         with self.assertRaises(ValueError):
             workplan.validate(plan(task('a', []), task('a', [])))
+
+    def test_optional_playbook_identifier(self):
+        self.assertEqual(workplan.validate(plan(task('a', [], playbook='bug-fix'))), [])
+        with self.assertRaises(ValueError):
+            workplan.validate(plan(task('a', [], playbook='bad playbook')))

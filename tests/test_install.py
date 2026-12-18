@@ -23,7 +23,7 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(install.install(self.root), count)
         self.assertEqual({p.name for p in self.root.iterdir()}, {'AGENTS.md', '.agents', 'docs'})
         self.assertEqual({p.name for p in (self.root / '.agents/tools').iterdir()},
-                         {'verify.py', 'workplan.py', 'adr.py'})
+                         {'verify.py', 'workplan.py', 'adr.py', 'kit_common.py', 'playbooks.py', 'evidence.py'})
         for tool, args, code in [('adr', ['check'], 0), ('verify', ['validate'], 2),
                                  ('workplan', ['.agents/examples/workplan.example.json'], 0)]:
             run = subprocess.run([sys.executable, '-B', f'.agents/tools/{tool}.py', *args],
@@ -109,6 +109,7 @@ class InstallationTests(unittest.TestCase):
         data.update(state='configured',
                     requirements=[dict(id='R1', source='fixture', description='value = 42', method='machine')],
                     checks=[dict(id='value', cwd='.', tier='fast', timeout_seconds=5, requirements=['R1'],
+                                 evidence_kind='acceptance',
                                  argv=[sys.executable, '-B', 'check.py'])])
         data['protected_paths'].append('check.py')
         policy.write_text(json.dumps(data))
@@ -117,14 +118,20 @@ class InstallationTests(unittest.TestCase):
         value = self.root / 'value'
         value.write_text('42')
         base = commit()
+        plan = self.root.parent / 'plan.json'
+        plan.write_text(json.dumps({'version': 1, 'base': base, 'tasks': [
+            {'id': 'T-01', 'title': 'fixture', 'depends_on': [],
+             'writes': ['value', 'check.py', '.agents/verification.json'], 'resources': [],
+             'playbook': 'feature'}]}))
         trusted = self.root.parent / 'trusted'
         shutil.copytree(self.root / '.agents', trusted)
 
-        def verify(sha, code, status):
-            out = self.root.parent / status
+        def verify(sha, code, status, out_name=None):
+            out = self.root.parent / (out_name or status)
             run = subprocess.run([sys.executable, '-B', str(trusted / 'tools/verify.py'),
                                   '--root', str(self.root), '--policy', str(trusted / 'verification.json'),
-                                  'run', '--profile', 'full', '--base', base, '--out', str(out)],
+                                  'run', '--profile', 'full', '--base', base,
+                                  '--plan', str(plan), '--task', 'T-01', '--out', str(out)],
                                  capture_output=True)
             self.assertEqual(run.returncode, code, run.stderr)
             report = json.loads((out / 'report.json').read_bytes())
@@ -132,11 +139,11 @@ class InstallationTests(unittest.TestCase):
             self.assertFalse(report['integration_authorized'])
             return report
 
-        verify(base, 0, 'PASS')
+        verify(base, 0, 'PASS', 'pass-1')
         value.write_text('41')
-        verify(commit(), 1, 'FAIL')
+        verify(commit(), 1, 'FAIL', 'fail')
         policy.write_text('{}')
-        self.assertEqual(verify(commit(), 2, 'BLOCKED')['checks'][0]['status'], 'NOT_RUN')
+        self.assertEqual(verify(commit(), 2, 'BLOCKED', 'blocked')['checks'][0]['status'], 'NOT_RUN')
 
     def test_existing_readme_and_repeat(self):
         self.root.mkdir()

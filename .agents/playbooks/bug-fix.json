@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "id": "bug-fix",
+  "title": "Bug fix",
+  "applies_when": "Existing observable behavior is wrong and must be reproduced, traced to its root cause, and fixed.",
+  "steps": [
+    {"id": "reproduce", "action": "Reproduce the defect on the real surface and commit a failing regression check before the fix.", "evidence": ["repro_failed"]},
+    {"id": "diagnose", "action": "Trace the symptom to the first incorrect decision; record the mechanism with runtime evidence."},
+    {"id": "fix", "action": "Make the smallest change that fixes the root cause and preserves existing contracts."},
+    {"id": "verify", "action": "Run the same regression check on the fixed tree and verify that it passes.", "evidence": ["regression_passes"]},
+    {"id": "report", "action": "Report the failing and passing observations verbatim and leave acceptance to an independent reviewer."}
+  ],
+  "required_evidence": [
+    {"id": "repro_failed", "kind": "regression", "outcome": "FAIL", "subject": "ancestor"},
+    {"id": "regression_passes", "kind": "regression", "outcome": "PASS", "subject": "target", "same_check": "repro_failed"}
+  ],
+  "review_criteria": [
+    "The fix addresses the first incorrect decision, not the place where the symptom surfaced; guards are accepted only for legitimate states.",
+    "Every changed line traces to the reproduced failure or the regression proof; speculative belt-and-suspenders changes are rejected.",
+    "The regression check observes public behavior, fails on the broken code, and passes on the fix without pinning private helpers.",
+    "Dead code and redundant validators were removed before new structure was added."
+  ]
+}

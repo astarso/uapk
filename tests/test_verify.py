@@ -2,6 +2,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,13 +12,15 @@ import verify
 
 
 def policy():
-    return {'version': 1, 'state': 'configured', 'protected_paths': ['AGENTS.md', '.agents', 'tests'],
+    return {'version': 2, 'state': 'configured', 'protected_paths': ['AGENTS.md', '.agents', 'tests'],
             'requirements': [{'id': 'R1', 'source': 'SPEC#1', 'description': 'Check', 'method': 'machine'},
                              {'id': 'R2', 'source': 'SPEC#2', 'description': 'Review', 'method': 'manual'}],
             'checks': [{'id': 'unit', 'argv': [sys.executable, '-c', 'print("test")'], 'cwd': '.',
-                        'timeout_seconds': 5, 'tier': 'fast', 'requirements': ['R1']},
+                        'timeout_seconds': 5, 'tier': 'fast', 'evidence_kind': 'general',
+                        'requirements': ['R1']},
                        {'id': 'integration', 'argv': [sys.executable, '-c', 'print("live")'], 'cwd': '.',
-                        'timeout_seconds': 5, 'tier': 'full', 'requirements': ['R1']}]}
+                        'timeout_seconds': 5, 'tier': 'full', 'evidence_kind': 'acceptance',
+                        'requirements': ['R1']}]}
 
 
 class VerifyTests(unittest.TestCase):
@@ -36,6 +39,14 @@ class VerifyTests(unittest.TestCase):
         self.p = policy()
         self.path = self.folder / 'policy.json'
         self.out = self.folder / 'evidence'
+        self.plan_path = self.folder / 'plan.json'
+        self.task = 'T-01'
+        self.plan = {'version': 1, 'base': self.base,
+                     'tasks': [{'id': 'T-01', 'title': 'task', 'depends_on': [],
+                                'writes': ['AGENTS.md', '.agents', 'tests', 'src', 'alias', 'outside', 'résumé'],
+                                'resources': [], 'playbook': 'feature'}]}
+        playbooks = Path(__file__).resolve().parents[1] / '.agents' / 'playbooks'
+        shutil.copytree(playbooks, self.folder / 'playbooks')
 
     def git(self, *args):
         subprocess.run(['git', '-C', str(self.root), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -44,9 +55,13 @@ class VerifyTests(unittest.TestCase):
         self.git('add', '.')
         self.git('commit', '-qm', 'test')
 
-    def run_checks(self, profile='full', base=True):
+    def run_checks(self, profile='full', base=True, *, plan=None, task=None, use_plan=True):
         self.path.write_text(json.dumps(self.p))
-        return verify.run(self.root, self.path, profile, self.base if base else None, self.out)
+        if use_plan:
+            self.plan_path.write_text(json.dumps(plan or self.plan))
+        return verify.run(self.root, self.path, profile, self.base if base else None, self.out,
+                          plan_path=self.plan_path if use_plan else None,
+                          task_id=self.task if task is None else task)
 
     @unittest.skipUnless(sys.platform == 'linux', 'POSIX locale')
     def test_utf8_policy_in_ascii_locale(self):
@@ -55,9 +70,10 @@ class VerifyTests(unittest.TestCase):
         (self.root / name).touch()
         self.commit()
         self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
         run = subprocess.run([sys.executable, '-B', verify.__file__, '--policy', str(self.path),
                               '--root', str(self.root), 'run', '--profile', 'full', '--base', self.base,
-                              '--out', str(self.out)],
+                              '--plan', str(self.plan_path), '--task', 'T-01', '--out', str(self.out)],
                              env=dict(os.environ, LC_ALL='C', PYTHONUTF8='0'), capture_output=True)
         self.assertEqual(run.returncode, 2, run.stderr)
         self.assertIn(b'PROTECTED_CHANGE_REQUIRES_POLICY_REVIEW', run.stdout + run.stderr)
@@ -183,13 +199,16 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(json.loads((self.out / 'report.json').read_text()), r)
 
     def test_fast_excludes_full(self):
-        r = self.run_checks('fast', False)
+        r = self.run_checks('fast')
         self.assertEqual([x['status'] for x in r['checks']], ['PASS', 'NOT_RUN'])
 
     def test_cli_makes_partial_scope_visible(self):
         self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
         run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
-                              '--policy', str(self.path), 'run', '--profile', 'fast', '--out', str(self.out)],
+                              '--policy', str(self.path), 'run', '--profile', 'fast',
+                              '--base', self.base, '--plan', str(self.plan_path), '--task', 'T-01',
+                              '--out', str(self.out)],
                              check=True, stdout=subprocess.PIPE)
         self.assertIn(b'PASS fast', run.stdout)
         self.assertIn(b'NOT_RUN=1 manual=1', run.stdout)
@@ -300,3 +319,119 @@ class VerifyTests(unittest.TestCase):
         self.commit()
         self.p['checks'][0]['cwd'] = 'outside'
         self.assertEqual(self.run_checks()['checks'][0]['status'], 'BLOCKED')
+
+    def test_policy_v1_migration_message(self):
+        with self.assertRaisesRegex(ValueError, 'POLICY_VERSION_MIGRATION_REQUIRED'):
+            verify.validate(dict(self.p, version=1))
+
+    def test_policy_v2_requires_evidence_kind(self):
+        self.p['checks'][0].pop('evidence_kind')
+        with self.assertRaises(ValueError):
+            verify.validate(self.p)
+        p = policy()
+        p['checks'][0]['evidence_kind'] = 'unknown'
+        with self.assertRaises(ValueError):
+            verify.validate(p)
+
+    def test_policy_v2_measure_config_validation(self):
+        self.p['checks'][0]['measure'] = {'bench': 'bench/unit.json', 'min_kill_rate': 0.8}
+        verify.validate(self.p)
+        for measure in [{'bench': '../bench.json', 'min_kill_rate': 0.8},
+                        {'bench': 'bench/*.json', 'min_kill_rate': 0.8},
+                        {'bench': 'bench/unit.json', 'min_kill_rate': 0},
+                        {'bench': 'bench/unit.json', 'min_kill_rate': 1.1},
+                        {'bench': 'bench/unit.json', 'min_kill_rate': True}]:
+            with self.subTest(measure=measure):
+                p = policy()
+                p['checks'][0]['measure'] = measure
+                with self.assertRaises(ValueError):
+                    verify.validate(p)
+
+    def test_validate_cli_requires_playbook_directory(self):
+        self.path.write_text(json.dumps(self.p))
+        shutil.rmtree(self.folder / 'playbooks')
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--policy', str(self.path), 'validate'],
+                             capture_output=True)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn(b'Missing playbook directory', run.stderr)
+
+    def test_evidence_written_with_machine_fields(self):
+        r = self.run_checks()
+        self.assertEqual(r['status'], 'PASS')
+        self.assertEqual(r['version'], 2)
+        ev_path = self.out / 'evidence.json'
+        self.assertTrue(ev_path.is_file())
+        self.assertEqual(r['evidence_sha256'], verify.digest_file(ev_path))
+        document = json.loads(ev_path.read_text())
+        self.assertEqual(document['kind'], 'run-evidence')
+        self.assertEqual(document['task'], 'T-01')
+        self.assertEqual(document['playbook']['id'], 'feature')
+        self.assertEqual(len(document['records']), 2)
+        for record in document['records']:
+            self.assertEqual(set(record['observation']),
+                             {'argv', 'cwd', 'status', 'exit_code', 'duration_seconds', 'log', 'log_sha256'})
+            self.assertEqual(record['defeater']['kind'], 'replay_differs')
+            self.assertEqual(record['defeater']['check'], record['check'])
+            self.assertEqual(record['hashes']['code_sha256'], r['code_sha256'])
+            self.assertEqual(record['hashes']['policy_sha256'], r['policy_sha256'])
+            self.assertEqual(record['hashes']['runner_sha256'], r['runner_sha256'])
+            self.assertEqual(record['hashes']['playbook_sha256'], r['playbook']['sha256'])
+            self.assertEqual(record['hashes']['sha'], self.base)
+        self.assertFalse(r['integration_authorized'])
+
+    def test_scope_violation_blocks(self):
+        (self.root / 'src').write_text('changed')
+        self.commit()
+        plan = copy.deepcopy(self.plan)
+        plan['tasks'][0]['writes'] = ['docs']
+        r = self.run_checks(plan=plan)
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'SCOPE_VIOLATION')
+        self.assertEqual(r['findings'][0]['code'], 'SCOPE_VIOLATION')
+        self.assertEqual(r['findings'][0]['where']['paths'], ['src'])
+        self.assertTrue(all(c['status'] == 'NOT_RUN' for c in r['checks']))
+        self.assertFalse((self.out / 'evidence.json').exists())
+
+    def test_scope_allows_paths_inside_task_writes(self):
+        (self.root / 'src').mkdir()
+        (self.root / 'src' / 'a.py').write_text('changed')
+        self.commit()
+        self.assertEqual(self.run_checks()['status'], 'PASS')
+
+    def test_scope_rename_both_sides_checked(self):
+        (self.root / 'src').write_text('changed')
+        self.commit()
+        self.base = verify.head(self.root)
+        self.plan['base'] = self.base
+        (self.root / 'src').rename(self.root / 'moved')
+        self.commit()
+        plan = copy.deepcopy(self.plan)
+        plan['tasks'][0]['writes'] = ['moved']
+        r = self.run_checks(plan=plan)
+        self.assertEqual(r['reason'], 'SCOPE_VIOLATION')
+        self.assertEqual(r['findings'][0]['where']['paths'], ['src'])
+
+    def test_scope_plan_base_must_match_cli_base(self):
+        plan = copy.deepcopy(self.plan)
+        plan['base'] = '0' * 40
+        with self.assertRaisesRegex(ValueError, 'Plan base does not match'):
+            self.run_checks(plan=plan)
+
+    def test_selected_task_requires_known_playbook(self):
+        plan = copy.deepcopy(self.plan)
+        del plan['tasks'][0]['playbook']
+        with self.assertRaisesRegex(ValueError, 'declare a playbook'):
+            self.run_checks(plan=plan)
+        plan = copy.deepcopy(self.plan)
+        plan['tasks'][0]['playbook'] = 'unknown'
+        with self.assertRaisesRegex(ValueError, 'unknown playbook'):
+            self.run_checks(plan=plan)
+
+    def test_v2_requires_plan_task_base(self):
+        self.path.write_text(json.dumps(self.p))
+        with self.assertRaisesRegex(ValueError, '--base is required'):
+            verify.run(self.root, self.path, 'full', None, self.out, plan_path=self.plan_path, task_id='T-01')
+        with self.assertRaisesRegex(ValueError, '--plan is required'):
+            verify.run(self.root, self.path, 'full', self.base, self.out, task_id='T-01')
+        with self.assertRaisesRegex(ValueError, '--task is required'):
+            verify.run(self.root, self.path, 'full', self.base, self.out, plan_path=self.plan_path)

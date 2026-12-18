@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "feature",
+  "title": "Feature",
+  "applies_when": "New observable behavior must be designed, implemented in verifiable units, and proven through an acceptance scenario.",
+  "steps": [
+    {"id": "trace", "action": "Trace the affected subsystem, its contracts, and applicable project rules."},
+    {"id": "shape", "action": "Name the data shape and target structure before writing logic; split shared mutable state where needed."},
+    {"id": "implement", "action": "Implement in small units that each end in a check, verifying every unit before the next."},
+    {"id": "prove", "action": "Run the acceptance scenario against the real artifact and verify the observable outcome.", "evidence": ["acceptance_passes"]},
+    {"id": "report", "action": "Report what changed, what was observed, open decisions, and leave acceptance to an independent reviewer."}
+  ],
+  "required_evidence": [
+    {"id": "acceptance_passes", "kind": "acceptance", "outcome": "PASS", "subject": "target"}
+  ],
+  "review_criteria": [
+    "The acceptance scenario checks observable behavior from the requirement rather than implementation details or self-reported output.",
+    "The change is the smallest structure that meets the requirement; speculative abstractions and unused paths are rejected.",
+    "Tests assert behavior that users or callers can observe and would fail if that behavior broke.",
+    "New rules learned during the task are encoded in checks or structure instead of repeated prose."
+  ]
+}

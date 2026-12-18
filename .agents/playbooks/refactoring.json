@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "id": "refactoring",
+  "title": "Refactoring",
+  "applies_when": "The structure changes while observable behavior stays the same; no new behavior or bug fix is included.",
+  "steps": [
+    {"id": "pin", "action": "Pin the current behavior contract with a characterization check or equivalence harness before moving structure.", "evidence": ["behavior_pin_passes"]},
+    {"id": "target", "action": "Name the target shape and the structure the code is missing; the reshape must delete branches or invalid states."},
+    {"id": "subtract", "action": "Remove dead code, redundant validators, and orphan references before adding the new shape."},
+    {"id": "move", "action": "Move in small behavior-preserving steps, migrating all callers and deleting replaced APIs in the same wave."},
+    {"id": "prove", "action": "Prove behavior is unchanged on the real artifact with the pin and the equivalence check.", "evidence": ["equivalence_passes"]},
+    {"id": "report", "action": "Report the structure change, the pin, the equivalence proof, and leave acceptance to an independent reviewer."}
+  ],
+  "required_evidence": [
+    {"id": "behavior_pin_passes", "kind": "behavior_pin", "outcome": "PASS", "subject": "target"},
+    {"id": "equivalence_passes", "kind": "equivalence", "outcome": "PASS", "subject": "target"}
+  ],
+  "review_criteria": [
+    "The pin captures the pre-existing observable contract and stays green through every structural step.",
+    "The reshape reduces reader load or removes invalid states; indirection added only for its own sake is rejected.",
+    "Subtractions land before additions and no compatibility shim or parallel old-and-new path remains.",
+    "Changes are behavior-preserving; any missing feature or real bug found during refactoring is split out into its own task."
+  ]
+}

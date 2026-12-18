@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Check declared dependencies and overlapping writes without scheduling tasks or locking resources."""
+"""Check declared dependencies, scopes, and overlapping writes without scheduling tasks or locking resources."""
 import argparse
 from graphlib import TopologicalSorter, CycleError
 from itertools import combinations
 from pathlib import Path
 import sys
 sys.dont_write_bytecode = True
-from verify import keys, identifier, literal_path, strings, require, overlaps, load, SHA, nonempty
+from kit_common import (SHA, changed_paths, identifier, keys, literal_path, load, nonempty,
+                        overlaps, require, strings)
 
 
 def validate(plan):
@@ -17,9 +18,11 @@ def validate(plan):
     require(len(plan['tasks']) <= 2048, 'Plan exceeds 2048 tasks')
     tasks = {}
     for task in plan['tasks']:
-        keys(task, 'id title depends_on writes resources', 'Task')
+        keys(task, 'id title depends_on writes resources', 'Task', optional='playbook')
         tid = task['id']
         require(identifier(tid) and tid not in tasks and nonempty(task['title']), 'Invalid task ID or title')
+        if 'playbook' in task:
+            require(identifier(task['playbook']), f'{tid}: invalid playbook identifier')
         strings(task['depends_on'], identifier, tid, empty=True)
         strings(task['writes'], literal_path, f'{tid}: writes (no glob patterns)', empty=True)
         strings(task['resources'], identifier, tid, empty=True)
@@ -50,6 +53,18 @@ def validate(plan):
                 conflicts.append('Output limited to the first 200 conflicts. Resolve them and run the check again.')
                 break
     return conflicts
+
+
+def task_by_id(plan, task_id):
+    for task in plan['tasks']:
+        if task['id'] == task_id:
+            return task
+    raise ValueError(f'Unknown task: {task_id}')
+
+
+def scope_violations(root, base, target, writes):
+    return [path for path in changed_paths(root, base, target)
+            if not any(overlaps(path, allowed) for allowed in writes)]
 
 
 def main():
