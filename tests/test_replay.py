@@ -209,6 +209,32 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             verify.run_replay(self.root, self.path, evidence, existing)
 
+    def test_replay_detects_modified_evidence_during_run(self):
+        victim = self.folder / 'victim-evidence.json'
+        self.p['checks'][0]['argv'] = [
+            sys.executable, '-c',
+            f"from pathlib import Path; Path({str(victim)!r}).write_text('changed'); print('ok')"]
+        evidence = self.make_evidence('victim-run')
+        shutil.copyfile(evidence, victim)
+        report = self.replay(victim, 'replay-victim')
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['reason'], 'EVIDENCE_INTEGRITY_FAILURE')
+
+    def test_replay_rejects_duplicate_json_keys_and_output_symlink(self):
+        evidence = self.make_evidence()
+        duplicate = self.folder / 'duplicate.json'
+        duplicate.write_text('{"a":1,"a":2}')
+        report = self.replay(duplicate, 'replay-duplicate')
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['reason'], 'EVIDENCE_INVALID')
+        self.write_policy()
+        other = self.folder / 'other-replay'
+        link = self.folder / 'link-replay'
+        link.symlink_to(other)
+        with self.assertRaises(ValueError):
+            verify.run_replay(self.root, self.path, evidence, link)
+        self.assertFalse(other.exists())
+
     def test_replay_cli_exit_codes(self):
         evidence = self.make_evidence()
         self.write_policy()

@@ -384,6 +384,9 @@ def main():
             data, _ = load(policy)
             validate(data)
             playbooks.validate_playbook_dir(policy.parent / 'playbooks')
+            for item in data['checks']:
+                if 'measure' in item:
+                    measure.load_bench(policy, item['measure'])
             print('Valid structure. State:', data['state'], '(structural validation only)')
             if data['state'] == 'draft':
                 print('Define requirements and commands, check coverage, and obtain approval for the configured state. '

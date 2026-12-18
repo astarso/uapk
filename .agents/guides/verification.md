@@ -64,7 +64,7 @@ python3 .agents/tools/verify.py run --profile full --base "$BASE_SHA" \
 
 `--evidence PATH` is repeatable and accepts run-evidence and measurement artifacts. Use it for the `bug-fix` failing-commit artifact and for fresh measurements of checks with `measure`.
 
-`validate` checks the file structure, every playbook in the policy directory, and returns `2` for a draft and `0` for a valid `configured` policy. The owner retains authority to approve requirements. Measurement benches are validated by `measure`.
+`validate` checks the file structure, every playbook in the policy directory, and every configured measure bench, and returns `2` for a draft and `0` for a valid `configured` policy. The owner retains authority to approve requirements.
 
 | Exit code from `run` | Result | What to inspect |
 |---|---|---|

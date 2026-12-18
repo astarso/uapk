@@ -610,6 +610,18 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(digest, verify.git_tree_digest(self.root, second, ['evidence.json']))
         self.assertNotEqual(digest, verify.git_tree_digest(self.root, second))
 
+    @unittest.skipUnless(sys.platform == 'linux', 'POSIX byte names')
+    def test_scope_non_utf8_path_blocks_and_report_serializes(self):
+        (self.root / 'bad-\udcff').touch()
+        self.commit()
+        r = self.run_checks()
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'SCOPE_VIOLATION')
+        saved = json.loads((self.out / 'report.json').read_text())
+        self.assertEqual(saved['reason'], 'SCOPE_VIOLATION')
+        self.assertEqual(saved['findings'][0]['code'], 'SCOPE_VIOLATION')
+        self.assertEqual(len(saved['findings'][0]['where']['paths']), 1)
+
     def test_bug_fix_evidence_file_inside_repo_is_excluded_from_code_hash(self):
         failing_evidence = self._bug_fix_setup()
         destination = self.root / 'failing-evidence.json'

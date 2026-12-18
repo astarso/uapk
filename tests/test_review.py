@@ -195,6 +195,28 @@ class ReviewTests(unittest.TestCase):
             verify.review(report_path, decision_path, existing)
         self.assertEqual((existing / 'review.json').read_text(), 'keep')
 
+    def test_review_rejects_bad_inputs_and_symlink_output(self):
+        report_path, report = self.make_report()
+        decision = self.decision_for(report_path, report)
+        bad_json = self.folder / 'bad-decision.json'
+        bad_json.write_text('{not json')
+        with self.assertRaises(ValueError):
+            verify.review(report_path, bad_json, self.folder / 'r1')
+        duplicate = self.folder / 'duplicate-decision.json'
+        duplicate.write_text('{"a":1,"a":1}')
+        with self.assertRaises(ValueError):
+            verify.review(report_path, duplicate, self.folder / 'r2')
+        with self.assertRaises(ValueError):
+            verify.review(self.folder / 'missing-report.json', self.supply('d.json', decision),
+                          self.folder / 'r3')
+        other = self.folder / 'other-review'
+        link = self.folder / 'link-review'
+        link.symlink_to(other)
+        decision_path = self.supply('decision-link.json', decision)
+        with self.assertRaisesRegex(ValueError, 'symbolic link'):
+            verify.review(report_path, decision_path, link)
+        self.assertFalse(other.exists())
+
     def test_review_cli_exit_codes(self):
         report_path, report = self.make_report()
         decision = self.decision_for(report_path, report)

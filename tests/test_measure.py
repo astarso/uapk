@@ -261,6 +261,79 @@ class MeasureTests(unittest.TestCase):
         self.assertIn('ORPHANED_EVIDENCE', codes)
         self.assertIn('MEASUREMENT_MISSING', codes)
 
+    def test_classify_mutant_and_bench_json_limits(self):
+        self.assertEqual(measure.classify_mutant({'status': 'PASS'}), 'SURVIVED')
+        self.assertEqual(measure.classify_mutant({'status': 'FAIL', 'reason': 'TIMEOUT'}), 'KILLED')
+        self.assertEqual(measure.classify_mutant({'status': 'BLOCKED'}), 'INVALID')
+        cfg = {'bench': 'bench/unit.json', 'min_kill_rate': 0.75}
+        huge = self.bench / 'huge.json'
+        huge.write_text('{"x":"' + 'a' * (4 * 1024 * 1024) + '"}')
+        with self.assertRaisesRegex(ValueError, '4 MiB'):
+            measure.load_bench(self.path, {'bench': 'bench/huge.json', 'min_kill_rate': 0.75})
+        duplicate = self.bench / 'duplicate.json'
+        duplicate.write_text('{"version":1,"version":1,"target":"src/value.py","mutants":[]}')
+        with self.assertRaisesRegex(ValueError, 'Duplicate JSON key'):
+            measure.load_bench(self.path, {'bench': 'bench/duplicate.json', 'min_kill_rate': 0.75})
+
+    def test_measure_timeout_counts_as_killed(self):
+        self.p['checks'][0]['timeout_seconds'] = 1
+        self.p['checks'][0]['argv'] = [
+            sys.executable, '-c',
+            "from pathlib import Path; import time, sys; "
+            "good = Path('src/value.py').read_text() == 'good'; "
+            "time.sleep(0 if good else 5); sys.exit(0 if good else 1)"]
+        artifact = self.measure(name='measure-timeout')
+        self.assertEqual(artifact['status'], 'PASS')
+        self.assertEqual(artifact['observation']['counts'], {'killed': 2, 'survived': 0, 'invalid': 0})
+        self.assertTrue(all(item['reason'] == 'TIMEOUT' for item in artifact['observation']['results']))
+
+    def test_measure_detects_log_tampering(self):
+        out = self.folder / 'measure-tamper'
+        code = (
+            "from pathlib import Path; import sys\n"
+            "target = Path('src/value.py').read_text()\n"
+            "if target == 'good':\n"
+            "    sys.exit(0)\n"
+            f"Path({str(out / 'clean.log')!r}).write_text('altered')\n"
+            "sys.exit(0)\n")
+        self.p['checks'][0]['argv'] = [sys.executable, '-c', code]
+        self.write_policy()
+        artifact = verify.run_measure(self.root, self.path, 'unit', out)
+        self.assertEqual(artifact['status'], 'BLOCKED')
+        self.assertEqual(artifact['reason'], 'EVIDENCE_INTEGRITY_FAILURE')
+
+    def test_measure_detects_policy_change_during_run(self):
+        code = (
+            "from pathlib import Path; import sys\n"
+            f"p = Path({str(self.path)!r})\n"
+            "p.write_text(p.read_text() + ' ')\n"
+            "sys.exit(0)\n")
+        self.p['checks'][0]['argv'] = [sys.executable, '-c', code]
+        self.write_policy()
+        with self.assertRaisesRegex(RuntimeError, 'VERIFICATION_INPUT_CHANGED'):
+            verify.run_measure(self.root, self.path, 'unit', self.folder / 'measure-policy-change')
+
+    def test_validate_cli_checks_measure_bench(self):
+        self.write_policy()
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                              '--policy', str(self.path), 'validate'], capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(b'State: configured', run.stdout)
+        (self.bench / 'unit.json').unlink()
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                              '--policy', str(self.path), 'validate'], capture_output=True)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn(b'Expected a regular bench file', run.stderr)
+
+    def test_measure_output_symlink_rejected(self):
+        self.write_policy()
+        other = self.folder / 'other-target'
+        link = self.folder / 'link-out'
+        link.symlink_to(other)
+        with self.assertRaises(ValueError):
+            verify.run_measure(self.root, self.path, 'unit', link)
+        self.assertFalse(other.exists())
+
     def test_cli_measure_exit_codes(self):
         self.write_policy()
         run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),

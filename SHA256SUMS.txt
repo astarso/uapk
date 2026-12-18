@@ -13,7 +13,7 @@ ae1ffc6163a3b709b96656cde749042387081d422a1ce78592f5a817ebf044ac  ./.agents/guid
 822a9098e563f7ec2b01bf4ba6398f2215b748d74569c1c26e3749af19438a21  ./.agents/guides/harness.md
 f4987d88a084490efcd74aab3088d563d208442a688865b0812e1f3c3bc2616e  ./.agents/guides/kit-lifecycle.md
 07c1f734a329060420fc5b84452fd3b52178265b8488dd40aace680ce87c4112  ./.agents/guides/playbooks.md
-f91dfe8dee96f6e60f51fc465e397c54cce4b91be690b5da121b031c97934051  ./.agents/guides/verification.md
+cd18370c5190a0013ab7d26c26d9b7090715389ac7164ad5ba11ce77eb26c907  ./.agents/guides/verification.md
 12928e218d99100834e3873a1db661d1f03d4f77e40fd2e34933fd6e1402be9c  ./.agents/playbooks/bug-fix.json
 a5733c8b70a155cf4ec00c5d5f13c303e19aaceb02fba3ac24df260272d32f50  ./.agents/playbooks/feature.json
 40e5bcbddd748380a6907684a3e4102a0cc4baac22f77ffbb0d4c07cba11e1bc  ./.agents/playbooks/refactoring.json
@@ -49,7 +49,7 @@ d430997c94d64ca89d0c8f9668ee5fb435b09470e936bc8d6abc0348d88b8168  ./.agents/tool
 8b29f492de51d99cf25b12fa19943dbd96a0ef55989a778253a50683d1354df1  ./.agents/tools/measure.py
 c99ab585de9735026d9fb00988f53c39ef82125916dc9b9edb5a65ad864a2cab  ./.agents/tools/playbooks.py
 2c358f88e01ca20ba19ff5c67ca77b194381ce578be65d8f5307fb708a617493  ./.agents/tools/replay.py
-3a7ab670bfda6cc33cd2ea042ab858d0a10d384f0c57df2b021f32346979983f  ./.agents/tools/verify.py
+dafa46f64a09997d0d362bb6014ee4bab705c71baba1df76d4e35c8ed8d546d7  ./.agents/tools/verify.py
 fd4fc22e5cee72bea8626120b2e89a2ad83480c1785d36df071bb2d6dd285e0d  ./.agents/tools/workplan.py
 f086410266cc453f234f422aae023a54d3d06a876025ad1e71d5ada2f40d3119  ./.agents/verification.json
 d60f352d0db1404c70afb4bb8b2ca3fd1c610572aa40720e8a0b7baa7885418c  ./.gitattributes
@@ -65,9 +65,9 @@ eb69ce63629a63326235b294f3dd75eb0e3a381ea2e054f097e8badb10fadf1f  ./install.py
 050a123cb7bbfcc930fe9a9f323c6542bfc0867160863bd8023271d87008aff2  ./tests/__init__.py
 3edfa97981b82906a79a1aaf3690d38ae6a20e31a1b794ad3b881fb6cd72be38  ./tests/test_adr.py
 a1cbbbee75b115081fb630e843110a62537dbc655b172f05c7e5a36d69dd420a  ./tests/test_install.py
-c88af86bd2fac7bdca8f5a9c230c064a5312188869c7dbde843c25448826fc02  ./tests/test_measure.py
+c66538499f3f8c7fe71669a86829e6fcf1a8ed8b6d548b342b90bf1c7bf6d17a  ./tests/test_measure.py
 aaf41bc848bece42f16b6f634bc1f8892aa95b7ddb02832d4c0ea6116c321d2e  ./tests/test_playbooks.py
-897c68d2d288e4463383bed1b7acaaf2e3972f716d78523fd2fe1935d66aab00  ./tests/test_replay.py
-f52efcc47055a6d3bb3e28d42098af466a6035e2b1468a86fb9370f556bf0ff5  ./tests/test_review.py
-40aad9e260be7bbffe6e150a42da89d415800eacb89e5174f8a76db34a77ceb6  ./tests/test_verify.py
+8e8c828a2e9a09a6a8ad5f423a16bc1c2b69583d25fb45375d6bd853d552a8e5  ./tests/test_replay.py
+50c6d008f5f7e689360cd9b8b48c4602abf18d2431b6fb9f84ef05917c10d99a  ./tests/test_review.py
+a9298fbcedce166bc9e5ccefa13d136ab88d0cdeae1bf619e1da581a8df76a8f  ./tests/test_verify.py
 5ad0ca3fe7a7d7b293983a871bac9145762f86b2285fac0ac39007a33ef6331a  ./tests/test_workplan.py
