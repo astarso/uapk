@@ -8,7 +8,7 @@
 ## Slices
 - [x] Slice 1 — tracer bullet: v2 policy, playbook catalog, scope, evidence on clean feature task
 - [x] Slice 2 — playbook evidence rules and drift gates (STALE/UNPROVED/ORPHAN, self-acceptance, bug-fix chain)
-- [ ] Slice 3 — measure command and full-profile measure gate
+- [x] Slice 3 — measure command and full-profile measure gate
 - [ ] Slice 4 — replay subcommand
 - [ ] Slice 5 — review/acceptance subcommand
 - [ ] Slice 6 — docs, examples, principles, installer, checksums, ADR

@@ -16,7 +16,7 @@ SHA = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})\Z')
 HEX64 = re.compile(r'[0-9a-f]{64}\Z')
 MAX_JSON = 4 * 1024 * 1024
 DEVICE = re.compile(r'(?i)(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)')
-RUNTIME_MODULES = ('kit_common.py', 'workplan.py', 'playbooks.py', 'evidence.py', 'verify.py')
+RUNTIME_MODULES = ('kit_common.py', 'workplan.py', 'playbooks.py', 'evidence.py', 'measure.py', 'verify.py')
 
 
 @dataclass(frozen=True)

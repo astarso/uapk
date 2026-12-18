@@ -207,3 +207,181 @@ def coverage_findings(policy, fresh_records, profile):
                                     f"Machine requirement {item['id']} has no fresh passing evidence",
                                     {'requirement': item['id']}))
     return findings
+
+
+def _valid_result_observation(value, with_identity):
+    expected = {'status', 'exit_code', 'reason', 'log', 'log_sha256'}
+    if with_identity:
+        expected |= {'id', 'class'}
+    if not isinstance(value, dict) or set(value) != expected:
+        return False
+    if with_identity and not (identifier(value['id']) and identifier(value['class'])):
+        return False
+    allowed = ('KILLED', 'SURVIVED', 'INVALID') if with_identity else ('PASS', 'FAIL', 'BLOCKED')
+    return (value['status'] in allowed and
+            (value['exit_code'] is None or type(value['exit_code']) is int) and
+            (value['reason'] is None or nonempty(value['reason'])) and
+            nonempty(value['log']) and isinstance(value['log_sha256'], str) and
+            HEX64.fullmatch(value['log_sha256']) is not None)
+
+
+def validate_measurement(data):
+    findings = []
+    if not isinstance(data, dict):
+        return [Finding('EVIDENCE_INVALID', 'Measurement must be a JSON object')]
+    if data.get('version') != MEASUREMENT_VERSION or data.get('kind') != 'measurement':
+        findings.append(Finding('EVIDENCE_INVALID', 'Unsupported measurement version or kind'))
+    if 'observation' not in data:
+        findings.append(Finding('MISSING_OBSERVATION', 'Measurement is missing observation'))
+    if 'defeater' not in data:
+        findings.append(Finding('MISSING_DEFEATER', 'Measurement is missing defeater'))
+    if not identifier(data.get('check')):
+        findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement check'))
+    if not (isinstance(data.get('sha'), str) and SHA.fullmatch(data['sha'])):
+        findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement sha'))
+    rate = data.get('min_kill_rate')
+    if not (type(rate) in (int, float) and 0 < rate <= 1):
+        findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement min_kill_rate'))
+    hashes = data.get('hashes')
+    valid_hashes = (isinstance(hashes, dict)
+                    and set(hashes) == {'code_sha256', 'policy_sha256', 'runner_sha256',
+                                        'bench_sha256', 'mutants'}
+                    and all(isinstance(hashes.get(key), str) and HEX64.fullmatch(hashes[key])
+                            for key in ('code_sha256', 'policy_sha256', 'runner_sha256', 'bench_sha256'))
+                    and isinstance(hashes.get('mutants'), dict) and bool(hashes['mutants'])
+                    and all(identifier(mid) and isinstance(mh, str) and HEX64.fullmatch(mh)
+                            for mid, mh in hashes['mutants'].items()))
+    if not valid_hashes:
+        findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement hashes'))
+    observation = data.get('observation')
+    kill_rate = None
+    if 'observation' in data:
+        if not isinstance(observation, dict) or set(observation) != {'clean', 'results', 'counts', 'kill_rate'}:
+            findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement observation'))
+        else:
+            kill_rate = observation['kill_rate']
+            if not _valid_result_observation(observation['clean'], False):
+                findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement clean result'))
+            results = observation['results']
+            if not isinstance(results, list) or not all(_valid_result_observation(item, True) for item in results):
+                findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement mutant results'))
+            else:
+                ids = [item['id'] for item in results]
+                if len(set(ids)) != len(ids):
+                    findings.append(Finding('EVIDENCE_INVALID', 'Duplicate measurement mutant result'))
+                if valid_hashes:
+                    if set(ids) != set(hashes['mutants']) and observation['clean']['status'] == 'PASS':
+                        findings.append(Finding('EVIDENCE_INVALID', 'Measurement results do not cover all mutants'))
+                    if any(mid not in hashes['mutants'] for mid in ids):
+                        findings.append(Finding('EVIDENCE_INVALID', 'Unknown mutant in measurement results'))
+                counts = observation['counts']
+                if not (isinstance(counts, dict) and set(counts) == {'killed', 'survived', 'invalid'}
+                        and all(type(v) is int and v >= 0 for v in counts.values())):
+                    findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement counts'))
+                else:
+                    actual = {'killed': sum(x['status'] == 'KILLED' for x in results),
+                              'survived': sum(x['status'] == 'SURVIVED' for x in results),
+                              'invalid': sum(x['status'] == 'INVALID' for x in results)}
+                    if actual != counts:
+                        findings.append(Finding('EVIDENCE_INVALID', 'Measurement counts do not match results'))
+                    if results:
+                        expected_rate = actual['killed'] / len(results)
+                        if not (type(kill_rate) in (int, float) and abs(kill_rate - expected_rate) <= 1e-9):
+                            findings.append(Finding('EVIDENCE_INVALID', 'Measurement kill_rate does not match results'))
+                    elif kill_rate is not None:
+                        findings.append(Finding('EVIDENCE_INVALID', 'Measurement kill_rate must be null without results'))
+            if not (kill_rate is None or (type(kill_rate) in (int, float) and 0 <= kill_rate <= 1)):
+                findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement kill_rate'))
+            if isinstance(observation['clean'], dict) and isinstance(observation['results'], list) and \
+                    observation['clean'].get('status') != 'PASS' and observation['results']:
+                findings.append(Finding('EVIDENCE_INVALID', 'Failed clean run must not have mutant results'))
+    defeater = data.get('defeater')
+    if 'defeater' in data and not (
+            isinstance(defeater, dict)
+            and set(defeater) == {'kind', 'check', 'expected_kill_rate'}
+            and defeater.get('kind') == 'measurement_replay_differs'
+            and defeater.get('check') == data.get('check')
+            and defeater.get('expected_kill_rate') == kill_rate):
+        findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement defeater'))
+    status = data.get('status')
+    reason = data.get('reason')
+    if status not in ('PASS', 'FAIL', 'BLOCKED'):
+        findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement status'))
+    if not (reason is None or nonempty(reason)):
+        findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement reason'))
+    if status == 'PASS' and isinstance(observation, dict) and isinstance(observation.get('clean'), dict):
+        counts = observation.get('counts')
+        if (observation['clean'].get('status') != 'PASS' or not isinstance(counts, dict)
+                or counts.get('invalid') != 0 or kill_rate is None or not (0 < rate <= 1)
+                or kill_rate + 1e-12 < rate or reason is not None):
+            findings.append(Finding('EVIDENCE_INVALID', 'PASS measurement is inconsistent'))
+    if status == 'FAIL' and reason != 'LOW_KILL_RATE':
+        findings.append(Finding('EVIDENCE_INVALID', 'FAIL measurement must have reason LOW_KILL_RATE'))
+    if status == 'BLOCKED' and not nonempty(reason):
+        findings.append(Finding('EVIDENCE_INVALID', 'BLOCKED measurement requires a reason'))
+    return findings
+
+
+def measurement_drift_findings(artifact, policy, current_hashes, benches):
+    findings = []
+    checks = {item['id']: item for item in policy['checks']}
+    check_id = artifact.get('check')
+    check = checks.get(check_id)
+    if check is None or 'measure' not in check or check_id not in benches:
+        return [Finding('ORPHANED_EVIDENCE',
+                        'Measurement references a check without a measure configuration',
+                        {'check': check_id})]
+    bench = benches[check_id]
+    mismatched = []
+    if artifact.get('sha') != current_hashes.get('sha'):
+        mismatched.append('sha')
+    hashes = artifact.get('hashes', {})
+    for key in ('code_sha256', 'policy_sha256', 'runner_sha256'):
+        if hashes.get(key) != current_hashes.get(key):
+            mismatched.append(key)
+    if hashes.get('bench_sha256') != bench.sha256:
+        mismatched.append('bench_sha256')
+    expected_mutants = {mutant.id: mutant.sha256 for mutant in bench.mutants}
+    if hashes.get('mutants') != expected_mutants:
+        mismatched.append('mutants')
+    if artifact.get('min_kill_rate') != check['measure']['min_kill_rate']:
+        findings.append(Finding('EVIDENCE_INVALID',
+                                'Measurement min_kill_rate does not match the policy',
+                                {'check': check_id}))
+    if mismatched:
+        findings.append(Finding('STALE_EVIDENCE',
+                                'Measurement does not match the current verification subject: ' + ', '.join(mismatched),
+                                {'check': check_id, 'mismatched': mismatched}))
+    return findings
+
+
+def validate_measurements_for_policy(policy, measurements, current_hashes, benches, profile):
+    if profile != 'full':
+        return []
+    findings = []
+    for check in policy['checks']:
+        if 'measure' not in check:
+            continue
+        cid = check['id']
+        min_rate = check['measure']['min_kill_rate']
+        matching = [(artifact, raw_hash) for artifact, raw_hash in measurements
+                    if artifact.get('check') == cid]
+        fresh_pass = False
+        for artifact, _ in matching:
+            if measurement_drift_findings(artifact, policy, current_hashes, benches):
+                continue
+            status = artifact.get('status')
+            kill_rate = artifact.get('observation', {}).get('kill_rate')
+            if status == 'BLOCKED':
+                findings.append(Finding('INVALID_MEASUREMENT', f'{cid}: measurement is BLOCKED',
+                                        {'check': cid, 'reason': artifact.get('reason')}))
+            elif status == 'FAIL' or (status == 'PASS' and
+                                      (kill_rate is None or kill_rate + 1e-12 < min_rate)):
+                findings.append(Finding('LOW_KILL_RATE', f'{cid}: kill rate is below the configured threshold',
+                                        {'check': cid, 'kill_rate': kill_rate, 'min_kill_rate': min_rate}))
+            elif status == 'PASS':
+                fresh_pass = True
+        if not matching:
+            findings.append(Finding('MEASUREMENT_MISSING',
+                                    f'{cid}: no measurement artifact was supplied', {'check': cid}))
+    return findings

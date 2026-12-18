@@ -1,0 +1,284 @@
+import copy
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import evidence
+import measure
+import verify
+
+
+def policy(argv=None, min_rate=0.75):
+    if argv is None:
+        argv = [sys.executable, '-c',
+                "from pathlib import Path; raise SystemExit(Path('src/value.py').read_text() != 'good')"]
+    return {
+        'version': 2,
+        'state': 'configured',
+        'protected_paths': ['AGENTS.md', '.agents'],
+        'requirements': [{'id': 'R1', 'source': 'SPEC#1', 'description': 'Value is good', 'method': 'machine'}],
+        'checks': [{'id': 'unit', 'argv': argv, 'cwd': '.', 'timeout_seconds': 5, 'tier': 'fast',
+                    'evidence_kind': 'acceptance', 'requirements': ['R1'],
+                    'measure': {'bench': 'bench/unit.json', 'min_kill_rate': min_rate}}],
+    }
+
+
+class MeasureTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.root = self.folder / 'repo'
+        self.root.mkdir()
+        self.git('init', '-q')
+        self.git('config', 'user.name', 'Test')
+        self.git('config', 'user.email', 'test@example.invalid')
+        (self.root / 'AGENTS.md').write_text('baseline')
+        (self.root / 'src').mkdir()
+        (self.root / 'src' / 'value.py').write_text('good')
+        self.commit()
+        self.base = verify.head(self.root)
+        self.path = self.folder / 'policy.json'
+        self.plan_path = self.folder / 'plan.json'
+        self.plan = {'version': 1, 'base': self.base,
+                     'tasks': [{'id': 'T-01', 'title': 'task', 'depends_on': [],
+                                'writes': ['AGENTS.md', 'src'], 'resources': [], 'playbook': 'feature'}]}
+        playbooks = Path(__file__).resolve().parents[1] / '.agents' / 'playbooks'
+        shutil.copytree(playbooks, self.folder / 'playbooks')
+        self.bench = self.folder / 'bench'
+        (self.bench / 'mutants').mkdir(parents=True)
+        (self.bench / 'unit.json').write_text(json.dumps({
+            'version': 1, 'target': 'src/value.py',
+            'mutants': [
+                {'id': 'm1', 'class': 'boundary', 'file': 'mutants/m1.py'},
+                {'id': 'm2', 'class': 'logic', 'file': 'mutants/m2.py'},
+            ]}))
+        (self.bench / 'mutants' / 'm1.py').write_text('bad1')
+        (self.bench / 'mutants' / 'm2.py').write_text('bad2')
+        self.p = policy()
+
+    def git(self, *args):
+        subprocess.run(['git', '-C', str(self.root), *args], check=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def commit(self):
+        self.git('add', '.')
+        self.git('commit', '-qm', 'test')
+
+    def write_policy(self):
+        self.path.write_text(json.dumps(self.p))
+
+    def measure(self, name='measure', check='unit'):
+        self.write_policy()
+        return verify.run_measure(self.root, self.path, check, self.folder / name)
+
+    def full(self, name='full', evidence_paths=(), profile='full'):
+        self.write_policy()
+        self.plan_path.write_text(json.dumps(self.plan))
+        return verify.run(self.root, self.path, profile, self.base, self.folder / name,
+                          plan_path=self.plan_path, task_id='T-01', evidence_paths=evidence_paths)
+
+    def test_measure_pass_artifact_and_validation(self):
+        artifact = self.measure()
+        self.assertEqual(artifact['status'], 'PASS')
+        self.assertIsNone(artifact['reason'])
+        self.assertEqual(artifact['observation']['counts'], {'killed': 2, 'survived': 0, 'invalid': 0})
+        self.assertEqual(artifact['observation']['kill_rate'], 1.0)
+        self.assertEqual(artifact['defeater']['kind'], 'measurement_replay_differs')
+        self.assertEqual(evidence.validate_measurement(artifact), [])
+        saved = json.loads((self.folder / 'measure' / 'measurement.json').read_text())
+        self.assertEqual(saved, artifact)
+        self.assertTrue((self.folder / 'measure' / 'clean.log').is_file())
+        self.assertTrue((self.folder / 'measure' / 'mutant-m1.log').is_file())
+
+    def test_measure_survived_mutants_fail_below_threshold(self):
+        self.p = policy([sys.executable, '-c', 'pass'])
+        artifact = self.measure()
+        self.assertEqual(artifact['status'], 'FAIL')
+        self.assertEqual(artifact['reason'], 'LOW_KILL_RATE')
+        self.assertEqual(artifact['observation']['counts'], {'killed': 0, 'survived': 2, 'invalid': 0})
+        self.assertEqual(artifact['observation']['kill_rate'], 0.0)
+        self.assertEqual(evidence.validate_measurement(artifact), [])
+
+    def test_measure_clean_failure_blocks(self):
+        self.p = policy([sys.executable, '-c', 'raise SystemExit(1)'])
+        artifact = self.measure()
+        self.assertEqual(artifact['status'], 'BLOCKED')
+        self.assertEqual(artifact['reason'], 'CLEAN_FAILED')
+        self.assertEqual(artifact['observation']['results'], [])
+        self.assertIsNone(artifact['observation']['kill_rate'])
+        self.assertEqual(evidence.validate_measurement(artifact), [])
+
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX executable bits')
+    def test_measure_invalid_mutant_blocks(self):
+        tool = self.root / 'tool.py'
+        tool.write_text('#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n')
+        tool.chmod(tool.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        self.commit()
+        self.base = verify.head(self.root)
+        self.plan['base'] = self.base
+        self.plan['tasks'][0]['writes'].append('tool.py')
+        (self.bench / 'mutants' / 'm1_tool.py').write_text('#!/usr/bin/env python3\n')
+        (self.bench / 'unit.json').write_text(json.dumps({
+            'version': 1, 'target': 'tool.py',
+            'mutants': [{'id': 'm1', 'class': 'mode', 'file': 'mutants/m1_tool.py'}]}))
+        self.p = policy(['./tool.py'], min_rate=0.5)
+        artifact = self.measure()
+        self.assertEqual(artifact['status'], 'BLOCKED')
+        self.assertEqual(artifact['reason'], 'INVALID_MUTANT')
+        self.assertEqual(artifact['observation']['counts'], {'killed': 0, 'survived': 0, 'invalid': 1})
+        self.assertEqual(evidence.validate_measurement(artifact), [])
+
+    def test_measure_rejects_dirty_tree_and_unsafe_output(self):
+        self.write_policy()
+        (self.root / 'untracked').write_text('x')
+        with self.assertRaisesRegex(ValueError, 'DIRTY_WORKTREE'):
+            verify.run_measure(self.root, self.path, 'unit', self.folder / 'dirty-out')
+        (self.root / 'untracked').unlink()
+        with self.assertRaises(ValueError):
+            verify.run_measure(self.root, self.path, 'unit', self.root / 'logs')
+        existing = self.folder / 'existing'
+        existing.mkdir()
+        with self.assertRaises(FileExistsError):
+            verify.run_measure(self.root, self.path, 'unit', existing)
+
+    def test_measure_unknown_or_unconfigured_check_rejected(self):
+        self.write_policy()
+        with self.assertRaisesRegex(ValueError, 'Unknown check'):
+            verify.run_measure(self.root, self.path, 'missing', self.folder / 'missing-out')
+        self.p['checks'][0].pop('measure')
+        self.write_policy()
+        with self.assertRaisesRegex(ValueError, 'measure is not configured'):
+            verify.run_measure(self.root, self.path, 'unit', self.folder / 'unconfigured-out')
+
+    def test_bench_confined_to_policy_directory(self):
+        outside = self.folder / 'outside.py'
+        outside.write_text('outside')
+        self.bench_mod = self.bench / 'unit.json'
+        cfg = {'bench': 'bench/unit.json', 'min_kill_rate': 0.75}
+        cases = []
+        bad = self.bench / 'bad.json'
+        bad.write_text(json.dumps({'version': 1, 'target': '../escape',
+                                   'mutants': [{'id': 'm1', 'class': 'c', 'file': 'mutants/m1.py'}]}))
+        cases.append({'bench': 'bench/bad.json', 'min_kill_rate': 0.75})
+        link = self.bench / 'link.json'
+        link.symlink_to(outside)
+        cases.append({'bench': 'bench/link.json', 'min_kill_rate': 0.75})
+        (self.bench / 'escape.json').write_text(json.dumps({
+            'version': 1, 'target': 'src/value.py',
+            'mutants': [{'id': 'm1', 'class': 'c', 'file': '../outside.py'}]}))
+        cases.append({'bench': 'bench/escape.json', 'min_kill_rate': 0.75})
+        (self.bench / 'missing.json').write_text(json.dumps({
+            'version': 1, 'target': 'src/value.py',
+            'mutants': [{'id': 'm1', 'class': 'c', 'file': 'mutants/missing.py'}]}))
+        cases.append({'bench': 'bench/missing.json', 'min_kill_rate': 0.75})
+        cases.append({'bench': 'bench/absent.json', 'min_kill_rate': 0.75})
+        for config in cases:
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                measure.load_bench(self.path, config)
+
+    def test_full_measurement_missing_blocks_and_fast_skips(self):
+        r = self.full()
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'MEASUREMENT_MISSING')
+        self.assertIn('MEASUREMENT_MISSING', {f['code'] for f in r['findings']})
+        r_fast = self.full(name='fast-out', profile='fast')
+        self.assertEqual(r_fast['status'], 'PASS')
+
+    def test_full_valid_measurement_passes_and_references_artifact(self):
+        artifact = self.measure()
+        path = self.folder / 'measure' / 'measurement.json'
+        r = self.full(evidence_paths=[path])
+        self.assertEqual(r['status'], 'PASS')
+        self.assertEqual(r['findings'], [])
+        document = json.loads((self.folder / 'full' / 'evidence.json').read_text())
+        self.assertEqual(len(document['measurements']), 1)
+        ref = document['measurements'][0]
+        self.assertEqual(ref['check'], 'unit')
+        self.assertEqual(ref['artifact_sha256'], verify.digest_file(path))
+        self.assertEqual(ref['status'], 'PASS')
+        self.assertEqual(ref['min_kill_rate'], 0.75)
+        self.assertEqual(ref['kill_rate'], 1.0)
+        self.assertEqual(artifact['status'], 'PASS')
+
+    def test_full_stale_measurement_blocks(self):
+        self.measure()
+        path = self.folder / 'measure' / 'measurement.json'
+        (self.root / 'src' / 'other.py').write_text('changed')
+        self.commit()
+        r = self.full(evidence_paths=[path])
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'STALE_EVIDENCE')
+        self.assertIn('STALE_EVIDENCE', {f['code'] for f in r['findings']})
+
+    def test_full_low_kill_rate_blocks(self):
+        self.p = policy([sys.executable, '-c', 'pass'])
+        artifact = self.measure()
+        self.assertEqual(artifact['status'], 'FAIL')
+        path = self.folder / 'measure' / 'measurement.json'
+        r = self.full(name='full-low', evidence_paths=[path])
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'LOW_KILL_RATE')
+        self.assertIn('LOW_KILL_RATE', {f['code'] for f in r['findings']})
+
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX executable bits')
+    def test_full_invalid_measurement_blocks(self):
+        tool = self.root / 'tool.py'
+        tool.write_text('#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n')
+        tool.chmod(tool.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        self.commit()
+        self.base = verify.head(self.root)
+        self.plan['base'] = self.base
+        self.plan['tasks'][0]['writes'].append('tool.py')
+        (self.bench / 'mutants' / 'm1_tool.py').write_text('#!/usr/bin/env python3\n')
+        (self.bench / 'unit.json').write_text(json.dumps({
+            'version': 1, 'target': 'tool.py',
+            'mutants': [{'id': 'm1', 'class': 'mode', 'file': 'mutants/m1_tool.py'}]}))
+        self.p = policy(['./tool.py'], min_rate=0.5)
+        artifact = self.measure(name='measure-invalid')
+        self.assertEqual(artifact['status'], 'BLOCKED')
+        path = self.folder / 'measure-invalid' / 'measurement.json'
+        r = self.full(name='full-invalid', evidence_paths=[path])
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'INVALID_MEASUREMENT')
+        self.assertIn('INVALID_MEASUREMENT', {f['code'] for f in r['findings']})
+
+    def test_orphaned_measurement_blocks(self):
+        artifact = self.measure()
+        artifact['check'] = 'unknown-check'
+        artifact['defeater']['check'] = 'unknown-check'
+        orphan = self.folder / 'orphan-measurement.json'
+        orphan.write_text(json.dumps(artifact))
+        r = self.full(name='full-orphan', evidence_paths=[orphan])
+        self.assertEqual(r['status'], 'BLOCKED')
+        codes = {f['code'] for f in r['findings']}
+        self.assertIn('ORPHANED_EVIDENCE', codes)
+        self.assertIn('MEASUREMENT_MISSING', codes)
+
+    def test_cli_measure_exit_codes(self):
+        self.write_policy()
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                              '--policy', str(self.path), 'measure', '--check', 'unit',
+                              '--out', str(self.folder / 'cli-pass')], capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(b'PASS measure unit', run.stdout)
+        self.p = policy([sys.executable, '-c', 'pass'])
+        self.write_policy()
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                              '--policy', str(self.path), 'measure', '--check', 'unit',
+                              '--out', str(self.folder / 'cli-fail')], capture_output=True)
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn(b'FAIL measure unit LOW_KILL_RATE', run.stdout)
+        self.p = policy([sys.executable, '-c', 'raise SystemExit(1)'])
+        self.write_policy()
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                              '--policy', str(self.path), 'measure', '--check', 'unit',
+                              '--out', str(self.folder / 'cli-blocked')], capture_output=True)
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertIn(b'BLOCKED measure unit CLEAN_FAILED', run.stdout)

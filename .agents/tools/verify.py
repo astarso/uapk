@@ -14,6 +14,7 @@ from kit_common import (DEVICE, Finding, HEX64, ID, MAX_JSON, RUNTIME_MODULES, S
                         identifier, keys, literal_path, load, nonempty, overlaps, protected_changes, read_config,
                         relative, require, runner_digest, strings, utc, validate_output)
 import evidence
+import measure
 import playbooks
 import workplan
 
@@ -115,6 +116,8 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     except subprocess.CalledProcessError as exc:
         raise ValueError('base must be an ancestor of the commit under test') from exc
     require(plan['base'] == base, 'Plan base does not match --base')
+    benches = {cid: measure.load_bench(policy_path, item['measure'])
+               for cid, item in checks.items() if 'measure' in item}
     supplied = []
     for evidence_path in evidence_paths:
         path = Path(evidence_path)
@@ -139,22 +142,28 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     gate_findings = []
     supplied_valid = []
     ancestor_records = []
+    measurement_inputs = []
+    measurement_refs = []
     current_hashes = {'sha': target, 'base': base, 'task': task_id, 'code_sha256': code_sha256,
                       'policy_sha256': policy_hash, 'runner_sha256': runner_sha256,
                       'playbook_id': playbook.id, 'playbook_sha256': playbook.sha256}
 
-    for path, data, _ in supplied:
+    for path, data, raw_hash in supplied:
         forbidden = evidence.find_acceptance_keys(data)
         if forbidden is not None:
             gate_findings.append(Finding(forbidden.code, forbidden.message,
                                          {**forbidden.where, 'evidence': path.name}))
             continue
-        schema = evidence.validate_run_evidence(data)
+        kind = data.get('kind') if isinstance(data, dict) else None
+        if kind == 'measurement':
+            schema = evidence.validate_measurement(data)
+        else:
+            schema = evidence.validate_run_evidence(data)
         if schema:
             for item in schema:
                 gate_findings.append(Finding(item.code, item.message, {**item.where, 'evidence': path.name}))
             continue
-        supplied_valid.append((path, data))
+        supplied_valid.append((path, data, raw_hash, 'measurement' if kind == 'measurement' else 'run'))
 
     def valid_ancestor(artifact):
         sha = artifact.get('sha')
@@ -235,16 +244,28 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
             check['evidence_integrity'] = 'FAIL'
 
-    for path, artifact in supplied_valid:
-        drift = evidence.drift_findings(artifact, policy, current_hashes, valid_ancestor)
-        gate_findings.extend(drift)
-        if not drift and valid_ancestor(artifact):
-            ancestor_records.extend(artifact['records'])
+    for path, artifact, raw_hash, kind in supplied_valid:
+        if kind == 'run':
+            drift = evidence.drift_findings(artifact, policy, current_hashes, valid_ancestor)
+            gate_findings.extend(drift)
+            if not drift and valid_ancestor(artifact):
+                ancestor_records.extend(artifact['records'])
+        else:
+            drift = evidence.measurement_drift_findings(artifact, policy, current_hashes, benches)
+            gate_findings.extend(drift)
+            measurement_inputs.append((artifact, raw_hash))
+            measurement_refs.append({
+                'check': artifact['check'], 'artifact_sha256': raw_hash,
+                'status': artifact['status'], 'min_kill_rate': artifact['min_kill_rate'],
+                'kill_rate': artifact['observation']['kill_rate'],
+            })
 
     if record_collection and not report['reason']:
         if profile == 'full':
             gate_findings.extend(playbooks.check_required_evidence(playbook, records, ancestor_records))
         gate_findings.extend(evidence.coverage_findings(policy, records, profile))
+        gate_findings.extend(evidence.validate_measurements_for_policy(
+            policy, measurement_inputs, current_hashes, benches, profile))
 
     report['findings'].extend(item.as_dict() for item in gate_findings)
     if not report['reason']:
@@ -266,7 +287,7 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         document = evidence.build_run_evidence(task_id, playbook, base, target,
                                                {'code_sha256': code_sha256, 'policy_sha256': policy_hash,
                                                 'runner_sha256': runner_sha256},
-                                               records, [])
+                                               records, measurement_refs)
         with (output / 'evidence.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
             json.dump(document, f, ensure_ascii=False, indent=2)
             f.write('\n')
@@ -277,6 +298,29 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         json.dump(report, f, ensure_ascii=False, indent=2)
         f.write('\n')
     return report
+
+
+def run_measure(root, policy_path, check_id, output):
+    root, output = validate_output(root, output)
+    policy, _ = load(policy_path)
+    _, checks = validate(policy)
+    require(identifier(check_id), 'Invalid check ID')
+    require(check_id in checks, f'Unknown check: {check_id}')
+    check = checks[check_id]
+    require('measure' in check, f'{check_id}: measure is not configured')
+    require(clean(root), 'DIRTY_WORKTREE')
+    target = head(root)
+    require(SHA.fullmatch(target), 'Invalid HEAD')
+    runner_sha256 = runner_digest(TOOLS_DIR, RUNTIME_MODULES)
+    measure.load_bench(policy_path, check['measure'])
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    directory = output.stat()
+    artifact = measure.measure_check(root, policy_path, policy, check_id, output, runner_sha256)
+    check_output_dir(output, directory)
+    with (output / 'measurement.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
+        json.dump(artifact, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    return artifact
 
 
 def main():
@@ -293,6 +337,9 @@ def main():
     cmd.add_argument('--task')
     cmd.add_argument('--evidence', type=Path, action='append', default=[])
     cmd.add_argument('--out', type=Path, required=True)
+    cmd = sub.add_parser('measure')
+    cmd.add_argument('--check', required=True)
+    cmd.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     policy = args.policy or args.root / '.agents/verification.json'
     try:
@@ -305,6 +352,11 @@ def main():
                 print('Define requirements and commands, check coverage, and obtain approval for the configured state. '
                       'See .agents/guides/verification.md')
             return 0 if data['state'] == 'configured' else 2
+        if args.command == 'measure':
+            result = run_measure(args.root, policy, args.check, args.out)
+            print(result['status'], 'measure', args.check, result['reason'] or '',
+                  args.out / 'measurement.json')
+            return {'PASS': 0, 'FAIL': 1, 'BLOCKED': 2}[result['status']]
         result = run(args.root, policy, args.profile, args.base, args.out,
                      plan_path=args.plan, task_id=args.task, evidence_paths=args.evidence)
         for check in result['checks']:
