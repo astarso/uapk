@@ -88,7 +88,12 @@ def payload():
     if expected:
         raise ValueError('Unexpected or corrupt entry in SHA256SUMS.txt')
     for name in ('.agents/PROJECT.md', '.agents/verification.json', '.agents/rules/README.md',
-                 '.agents/tools/verify.py', '.agents/tools/adr.py', '.agents/tools/workplan.py'):
+                 '.agents/rules/principles.md', '.agents/guides/playbooks.md',
+                 '.agents/tools/verify.py', '.agents/tools/adr.py', '.agents/tools/workplan.py',
+                 '.agents/tools/kit_common.py', '.agents/tools/playbooks.py',
+                 '.agents/tools/evidence.py', '.agents/tools/measure.py', '.agents/tools/replay.py',
+                 '.agents/playbooks/bug-fix.json', '.agents/playbooks/feature.json',
+                 '.agents/playbooks/refactoring.json'):
         if Path(name) not in files:
             raise ValueError(f'Distribution is missing {name}')
     return files

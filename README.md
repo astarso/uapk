@@ -32,6 +32,8 @@ UAPK is designed for individual developers and teams working with one or more AI
 | Switching sessions or contributors means reconstructing the work in progress | Handoff guidelines covering the objective, current state, unfinished changes, checks, and next steps |
 | Long instructions consume context and distract from simple tasks | A concise core instruction file, with specialized guidance loaded only when relevant |
 | You cannot tell whether the instructions themselves are helpful | A methodology for comparing quality, cost, execution time, and token usage on the same tasks |
+| Agents treat every task type ad hoc and prove work with self-reports | Structured playbooks for bug fixes, features, and refactorings with required machine evidence |
+| Passing checks may miss defects or rely on stale proof | Evidence bound to code, policy, runner, and playbook hashes, plus scope, drift, measure, replay, and separate reviewer gates |
 
 ## What does this look like in practice?
 
@@ -41,20 +43,21 @@ Without a consistent engineering process, the agent might fix the visible sympto
 
 With UAPK in place, the expected workflow is different:
 
-1. The agent examines the affected code, requirements, and applicable project rules.
-2. It reproduces the defect and adds a test that detects duplicate record creation.
+1. The agent chooses the `bug-fix` playbook and records it on the workplan task with the allowed writes.
+2. It reproduces the defect and adds a test that detects duplicate record creation, recording failing evidence on that commit.
 3. It fixes the implementation while preserving existing contracts and architectural constraints.
-4. It runs the relevant checks and reports their actual results, including failures and skipped checks.
-5. It submits the changes for independent review before merging.
+4. It runs the relevant checks; `verify.py` records machine evidence bound to the commit, policy, runner, and playbook, and gates scope, evidence freshness, and configured measurements.
+5. It submits the changes for independent review; the reviewer records a separate decision bound to the passing report.
 
-If `verify.py` has been configured, a reviewer can rerun the agreed checks against a specific commit and compare their results with the requirements.
+If `verify.py` has been configured, a reviewer can rerun the agreed checks against a specific commit, replay recorded evidence, measure whether checks detect planted defects, and compare results with the requirements.
 
 If the agent's session ends before the task is finished, the next contributor can pick up the work without reconstructing the entire conversation.
 
 ## What you get
 
 - **Consistent engineering practices.** Git workflows, requirements, architecture, code quality, security, and documentation follow the same project rules regardless of which agent performs the task.
-- **Verifiable results.** Instead of a simple "done", you get clear acceptance criteria, the checks actually performed, known limitations, and the relevant code revision.
+- **Verifiable results.** Instead of a simple "done", you get clear acceptance criteria, the checks actually performed, machine evidence tied to hashes, replayable observations, known limitations, and the relevant code revision.
+- **Enforceable discipline.** Policy version 2 combines structured playbooks and engineering principles with blocking gates for scope, stale or missing evidence, weak checkers, and self-acceptance.
 - **Persistent engineering context.** Important decisions and requirements live in the project rather than only in a chat history.
 - **Support for complex development work.** When necessary, you can divide tasks among contributors, coordinate dependencies, and review work through defined acceptance stages (gates).
 - **A proportionate process.** For a small fix, rules, a clear task, and tests are enough. You do not need to create an ADR, introduce gates, or fill out every template for every change.
@@ -80,7 +83,7 @@ UAPK is independent of your application's programming language, LLM provider, ag
 
 UAPK is not an AI agent, an orchestrator, a task management system, or a replacement for CI. It does not run models, automatically assign work, or guarantee that an agent will follow its instructions.
 
-Its scripts check only the configured commands, the structure of architecture records, and conflicts declared in a work plan. They do not replace application tests, substantive code review, environment-level permission controls, or independent acceptance. The project owner remains responsible for defining acceptance criteria and deciding who may approve the results.
+Its scripts check configured commands, playbook evidence rules, real diff scope against a work plan, optional checker measurements on planted defects, replay consistency, the structure of architecture records, and conflicts declared in a work plan. They do not replace application tests, substantive code review, environment-level permission controls, or independent acceptance. Reviewer identity is procedural and not cryptographically authenticated; the project owner remains responsible for defining acceptance criteria and deciding who may approve the results. Verification policy version 2 is required; version 1 policies are rejected with an explicit migration message.
 
 The scripts require **Python 3.10+ and Git**, with no third-party dependencies. You are free to choose your application's language and build system.
 
@@ -157,6 +160,8 @@ After copying the files, complete the initial configuration and checks described
 | `AGENTS.md` in the target project | The entry point for ordinary development tasks, including the first task and subsequent sessions. |
 | [`.agents/PROJECT.md`](.agents/PROJECT.md) | The factual project profile, refined as needed. Not an installation instruction. |
 | [`.agents/guides/kit-lifecycle.md`](.agents/guides/kit-lifecycle.md) | Maintenance of an installed KIT: configuration, upgrades, recovery, and removal. |
+| [`.agents/guides/playbooks.md`](.agents/guides/playbooks.md) | Playbook routing, required evidence, measure, replay, and reviewer decisions. |
+| [`.agents/rules/principles.md`](.agents/rules/principles.md) | Six engineering principles, their triggers, and how each is enforced. |
 | [`.agents/templates/START_PROMPT.md`](.agents/templates/START_PROMPT.md) | An optional development task template, not an installation prompt. |
 
 In the previous version, `.agents/guides/bootstrap.md` covered both installation and maintenance. Initial installation now has its own `INSTALL.md`, and the guide inside the project has been renamed to `kit-lifecycle.md`. When upgrading an existing project, follow the upgrade section of that guide and preserve your own changes.
@@ -179,13 +184,17 @@ Run the following commands from your project's root directory.
 
 | Task | Command |
 |---|---|
-| [Validate verification settings](.agents/guides/verification.md) | `python3 .agents/tools/verify.py validate` |
+| [Validate policy and playbooks](.agents/guides/verification.md) | `python3 .agents/tools/verify.py validate` |
+| [Measure a checker on planted defects](.agents/guides/playbooks.md#measure) | `python3 .agents/tools/verify.py measure --check unit --out ../measure-unit` |
+| [Run verification for a commit](.agents/guides/verification.md) | `python3 .agents/tools/verify.py run --profile full --base "$BASE_SHA" --plan plan.json --task T-01 --out ../checks-full-01` |
+| [Replay recorded evidence](.agents/guides/playbooks.md#replay-and-review) | `python3 .agents/tools/verify.py replay --evidence ../checks-full-01/evidence.json --out ../replay-01` |
+| [Record a reviewer decision](.agents/guides/playbooks.md#replay-and-review) | `python3 .agents/tools/verify.py review --report ../checks-full-01/report.json --decision review.json --out ../review-01` |
 | [Check architecture decision records](.agents/guides/adr.md) | `python3 .agents/tools/adr.py check` |
 | [Find conflicts between parallel tasks](.agents/guides/coordination.md) | `python3 .agents/tools/workplan.py plan.json` |
 
-By default, the [verification policy](.agents/verification.json) is in the `draft` state. In this state, `validate` returns exit code `2`. To enable verification, map the requirements to real project commands using the [example configuration](.agents/examples/verification.example.json). Make sure the commands detect failures and agree on the transition to `configured`.
+By default, the [verification policy](.agents/verification.json) is in the `draft` state with policy version 2. In this state, `validate` returns exit code `2`. To enable verification, map the requirements to real project commands using the [example configuration](.agents/examples/verification.example.json), assign an `evidence_kind` to each check, and declare a playbook on each verified workplan task. Make sure the commands detect failures and agree on the transition to `configured`. Projects with policy version 1 must migrate following the [verification guide](.agents/guides/verification.md).
 
-For instructions on running checks against a specific commit, see the [verification guide](.agents/guides/verification.md). A successful run confirms only the results of the selected commands. Independent review is required before merging.
+For instructions on running checks against a specific commit, pass `--plan`, `--task`, and `--evidence` for playbook chains or measurements as described in the [verification guide](.agents/guides/verification.md) and [playbooks guide](.agents/guides/playbooks.md). A successful run confirms only the selected commands and gates. Independent review is required before merging; `verify.py review` records the reviewer's separate decision.
 
 ## Developing the KIT
 

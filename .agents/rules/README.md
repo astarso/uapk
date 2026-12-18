@@ -7,6 +7,8 @@ Read the sections relevant to the task. Follow instructions in affected director
 | Configure, update, repair, or remove an installed kit | [KIT lifecycle](../guides/kit-lifecycle.md), [project profile](../PROJECT.md) |
 | Prepare a commit or merge | [Git and code review](git.md) |
 | Resume or hand over work | [Workflow](workflow.md), [handoff template](../templates/HANDOFF.md) |
+| Choose and follow a task playbook | [Playbooks and evidence](../guides/playbooks.md), [engineering principles](principles.md) |
+| Record evidence or review acceptance | [Quality](quality.md), [playbooks and evidence](../guides/playbooks.md) |
 | Accept a stage | [Exit criteria](../guides/gates.md) |
 | Choose an architecture | [Risk assessment](architecture.md) and current project decisions |
 | Record or revise a decision | [ADR guide](../guides/adr.md) |

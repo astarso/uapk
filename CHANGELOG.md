@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verification policy version 2 requires playbook-routed workplan tasks, a check `evidence_kind`, and machine evidence gates; policy version 1 is rejected with an explicit migration message.
+- Added JSON playbooks for `bug-fix`, `feature`, and `refactoring`, six engineering principles, and the playbook/evidence guide.
+- `verify.py run` enforces real-diff scope against task `writes`, required playbook evidence (including the bug-fix failing-commit chain), drift classes `STALE_EVIDENCE`, `ORPHANED_EVIDENCE`, and `UNPROVED_REQUIREMENT`, and rejects `acceptance`/`accepted` in agent-controlled inputs.
+- Added `verify.py measure` for checker measurement on clean and mutant trees (`KILLED`, `SURVIVED`, `INVALID`) with a `full`-profile measure gate, `verify.py replay` for consistency checks, and `verify.py review` for separate reviewer decision artifacts bound to a `PASS` report.
 - Both installation prompts now require a ZIP inspection before extraction and restrict installation to the supplied target. Existing decision registries remain read-only.
 - Bug fixes require evidence from the failing and passing test runs. Reports distinguish test results from independent acceptance and permission to merge.
 - The installation guide, engineering instructions, templates, examples, and command-line messages now use English. Both README editions remain available.

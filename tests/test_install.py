@@ -33,6 +33,25 @@ class InstallationTests(unittest.TestCase):
         policy = json.loads((self.root / '.agents/verification.json').read_bytes())
         self.assertEqual(policy['state'], 'draft')
 
+    def test_installed_discipline_assets(self):
+        install.install(self.root)
+        expected = (
+            '.agents/playbooks/bug-fix.json', '.agents/playbooks/feature.json',
+            '.agents/playbooks/refactoring.json', '.agents/rules/principles.md',
+            '.agents/guides/playbooks.md', '.agents/tools/kit_common.py',
+            '.agents/tools/playbooks.py', '.agents/tools/evidence.py',
+            '.agents/tools/measure.py', '.agents/tools/replay.py',
+        )
+        for name in expected:
+            with self.subTest(name=name):
+                self.assertTrue((self.root / name).is_file(), name)
+        policy = json.loads((self.root / '.agents/verification.json').read_bytes())
+        self.assertEqual((policy['version'], policy['state']), (2, 'draft'))
+        run = subprocess.run([sys.executable, '-B', '.agents/tools/verify.py', 'validate'],
+                             cwd=self.root, capture_output=True)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn(b'State: draft', run.stdout)
+
     def test_agent_install_protocol_is_distribution_only(self):
         self.assertIn('INSTALL.md', install.DISTRIBUTION)
         self.assertTrue((install.ROOT / 'INSTALL.md').is_file())

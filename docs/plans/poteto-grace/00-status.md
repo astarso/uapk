@@ -11,7 +11,7 @@
 - [x] Slice 3 — measure command and full-profile measure gate
 - [x] Slice 4 — replay subcommand
 - [x] Slice 5 — review/acceptance subcommand
-- [ ] Slice 6 — docs, examples, principles, installer, checksums, ADR
+- [x] Slice 6 — docs, examples, principles, installer, checksums, ADR
 - [ ] Slice 7 — hardening, full suite, handoff evidence
 
 ## Notes for a fresh session
