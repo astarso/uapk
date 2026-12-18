@@ -16,6 +16,7 @@ from kit_common import (DEVICE, Finding, HEX64, ID, MAX_JSON, RUNTIME_MODULES, S
 import evidence
 import measure
 import playbooks
+import replay
 import workplan
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -323,6 +324,19 @@ def run_measure(root, policy_path, check_id, output):
     return artifact
 
 
+def run_replay(root, policy_path, evidence_path, output):
+    root, output = validate_output(root, output)
+    policy, policy_hash = load(policy_path)
+    validate(policy)
+    catalog = playbooks.validate_playbook_dir(policy_path.parent / 'playbooks')
+    target = head(root)
+    require(SHA.fullmatch(target), 'Invalid HEAD')
+    runner_sha256 = runner_digest(TOOLS_DIR, RUNTIME_MODULES)
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    return replay.replay_evidence(root, policy_path, evidence_path, output, runner_sha256,
+                                  policy=policy, policy_hash=policy_hash, catalog=catalog, target=target)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
@@ -339,6 +353,9 @@ def main():
     cmd.add_argument('--out', type=Path, required=True)
     cmd = sub.add_parser('measure')
     cmd.add_argument('--check', required=True)
+    cmd.add_argument('--out', type=Path, required=True)
+    cmd = sub.add_parser('replay')
+    cmd.add_argument('--evidence', type=Path, required=True)
     cmd.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     policy = args.policy or args.root / '.agents/verification.json'
@@ -357,6 +374,13 @@ def main():
             print(result['status'], 'measure', args.check, result['reason'] or '',
                   args.out / 'measurement.json')
             return {'PASS': 0, 'FAIL': 1, 'BLOCKED': 2}[result['status']]
+        if args.command == 'replay':
+            result = run_replay(args.root, policy, args.evidence, args.out)
+            for finding in result.get('findings', []):
+                print(finding['code'], finding['message'], file=sys.stderr)
+            print(result['status'], 'replay', result['reason'] or '',
+                  f"records={len(result['records'])}", args.out / 'report.json')
+            return 0 if result['status'] == 'PASS' else 2
         result = run(args.root, policy, args.profile, args.base, args.out,
                      plan_path=args.plan, task_id=args.task, evidence_paths=args.evidence)
         for check in result['checks']:

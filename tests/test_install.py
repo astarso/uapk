@@ -24,7 +24,7 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual({p.name for p in self.root.iterdir()}, {'AGENTS.md', '.agents', 'docs'})
         self.assertEqual({p.name for p in (self.root / '.agents/tools').iterdir()},
                          {'verify.py', 'workplan.py', 'adr.py', 'kit_common.py', 'playbooks.py',
-                          'evidence.py', 'measure.py'})
+                          'evidence.py', 'measure.py', 'replay.py'})
         for tool, args, code in [('adr', ['check'], 0), ('verify', ['validate'], 2),
                                  ('workplan', ['.agents/examples/workplan.example.json'], 0)]:
             run = subprocess.run([sys.executable, '-B', f'.agents/tools/{tool}.py', *args],

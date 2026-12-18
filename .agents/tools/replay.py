@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Re-run checks recorded in evidence and verify consistency."""
+import json
+import os
+from pathlib import Path
+
+from kit_common import (Finding, RUNTIME_MODULES, SHA, check_output_dir, clean, digest_file, execute,
+                        git_tree_digest, head, load, read_config, require, runner_digest, sha256_bytes, utc)
+import evidence
+import playbooks
+
+REPLAY_VERSION = 1
+
+
+def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
+                    policy=None, policy_hash=None, catalog=None, target=None):
+    root, policy_path, evidence_path, output = map(Path, (root, policy_path, evidence_path, output))
+    require(output.is_dir(), f'Expected an existing output directory: {output}')
+    directory = output.stat()
+    if policy is None or policy_hash is None or catalog is None or target is None:
+        import verify
+        policy, policy_hash = load(policy_path)
+        verify.validate(policy)
+        catalog = playbooks.validate_playbook_dir(policy_path.parent / 'playbooks')
+        target = head(root)
+        require(SHA.fullmatch(target), 'Invalid HEAD')
+    checks = {item['id']: item for item in policy['checks']}
+    starts = utc()
+    report = {'version': REPLAY_VERSION, 'kind': 'replay-report', 'scope': 'replay-consistency',
+              'sha': target, 'policy_sha256': policy_hash, 'runner_sha256': runner_sha256,
+              'evidence_sha256': None, 'playbook': None, 'started_at': starts,
+              'status': 'BLOCKED', 'reason': None, 'findings': [], 'records': [], 'finished_at': None}
+    findings = []
+    artifact = None
+    evidence_hash = None
+    try:
+        artifact, evidence_hash = load(evidence_path)
+    except (OSError, ValueError) as exc:
+        findings.append(Finding('EVIDENCE_INVALID', f'Cannot load evidence: {exc}'))
+    report['evidence_sha256'] = evidence_hash
+
+    loaded_playbook = None
+    if artifact is not None:
+        forbidden = evidence.find_acceptance_keys(artifact)
+        if forbidden is not None:
+            findings.append(forbidden)
+        schema = evidence.validate_run_evidence(artifact)
+        findings.extend(schema)
+        if forbidden is None and not schema:
+            if not artifact.get('records'):
+                findings.append(Finding('EVIDENCE_INVALID', 'Evidence contains no records'))
+            playbook_ref = artifact.get('playbook', {})
+            loaded_playbook = catalog.get(playbook_ref.get('id'))
+            report['playbook'] = {'id': playbook_ref.get('id'), 'sha256': playbook_ref.get('sha256')}
+            if loaded_playbook is None:
+                findings.append(Finding('EVIDENCE_INVALID',
+                                        f"Evidence references an unknown playbook: {playbook_ref.get('id')}",
+                                        {'playbook': playbook_ref.get('id')}))
+            if not clean(root):
+                findings.append(Finding('DIRTY_WORKTREE', 'Worktree must be clean for replay'))
+            if loaded_playbook is not None and clean(root) and not findings:
+                try:
+                    relative = evidence_path.resolve().relative_to(root)
+                    excludes = [relative.as_posix()]
+                except ValueError:
+                    excludes = []
+                code_sha256 = git_tree_digest(root, target, excludes)
+                current = {
+                    'sha': target,
+                    'base': artifact.get('base'),
+                    'task': artifact.get('task'),
+                    'code_sha256': code_sha256,
+                    'policy_sha256': policy_hash,
+                    'runner_sha256': runner_sha256,
+                    'playbook_id': loaded_playbook.id,
+                    'playbook_sha256': loaded_playbook.sha256,
+                }
+                drift = evidence.drift_findings(artifact, policy, current, None)
+                findings.extend(drift)
+                report['hashes'] = {'code_sha256': code_sha256, 'policy_sha256': policy_hash,
+                                    'runner_sha256': runner_sha256}
+
+    executed = {}
+    run_checks = (artifact is not None and not findings)
+    if run_checks:
+        order = []
+        for record in artifact['records']:
+            if record['check'] not in order:
+                order.append(record['check'])
+        for check_id in order:
+            if head(root) != target or not clean(root):
+                report['reason'] = 'WORKTREE_CHANGED'
+                break
+            check_output_dir(output, directory)
+            result, log_stat = execute(root, checks[check_id], output, log_name=f'replay-{check_id}.log')
+            executed[check_id] = (result, log_stat)
+            check_output_dir(output, directory)
+            if (sha256_bytes(read_config(policy_path)) != policy_hash or
+                    runner_digest(Path(__file__).resolve().parent, RUNTIME_MODULES) != runner_sha256):
+                report['reason'] = 'VERIFICATION_INPUT_CHANGED'
+                break
+            if head(root) != target or not clean(root):
+                report['reason'] = 'WORKTREE_CHANGED'
+                break
+        check_output_dir(output, directory)
+        for check_id, (result, log_stat) in executed.items():
+            log = output / result['log']
+            try:
+                intact = (not log.is_symlink() and os.path.samestat(log_stat, log.lstat()) and
+                          digest_file(log) == result['log_sha256'])
+            except (OSError, ValueError):
+                intact = False
+            if not intact:
+                report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
+                break
+        try:
+            if sha256_bytes(read_config(evidence_path)) != evidence_hash:
+                report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
+        except (OSError, ValueError):
+            report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
+
+    if artifact is not None and isinstance(artifact.get('records'), list):
+        mismatch_findings = []
+        for record in artifact['records']:
+            if not isinstance(record, dict) or 'check' not in record:
+                continue
+            check_id = record.get('check')
+            expected = {'status': record.get('status'), 'exit_code': record.get('exit_code')}
+            info = executed.get(check_id)
+            if info is None:
+                entry = {'requirement': record.get('requirement'), 'check': check_id,
+                         'expected': expected, 'actual': None, 'match': False,
+                         'log': None, 'log_sha256': None}
+            else:
+                result = info[0]
+                actual = {'status': result['status'], 'exit_code': result['exit_code']}
+                match = actual == expected
+                entry = {'requirement': record.get('requirement'), 'check': check_id,
+                         'expected': expected, 'actual': actual, 'match': match,
+                         'log': result['log'], 'log_sha256': result['log_sha256']}
+                if not match and report['reason'] is None:
+                    mismatch_findings.append(Finding(
+                        'REPLAY_MISMATCH',
+                        f'Replay of check {check_id} differs from the recorded observation',
+                        {'requirement': record.get('requirement'), 'check': check_id,
+                         'expected': expected, 'actual': actual}))
+            report['records'].append(entry)
+        findings.extend(mismatch_findings)
+
+    report['findings'] = [item.as_dict() for item in findings]
+    if report['reason'] is None:
+        if findings:
+            report['status'] = 'BLOCKED'
+            report['reason'] = findings[0].code
+        elif executed or artifact is not None:
+            report['status'] = 'PASS'
+    report['finished_at'] = utc()
+    check_output_dir(output, directory)
+    with (output / 'report.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
+        json.dump(report, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    return report
+
+
+def run_replay(root, policy_path, evidence_path, output):
+    import verify
+    return verify.run_replay(root, policy_path, evidence_path, output)
