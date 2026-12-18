@@ -12,7 +12,7 @@
 - [x] Slice 4 — replay subcommand
 - [x] Slice 5 — review/acceptance subcommand
 - [x] Slice 6 — docs, examples, principles, installer, checksums, ADR
-- [ ] Slice 7 — hardening, full suite, handoff evidence
+- [x] Slice 7 — hardening, full suite, handoff evidence
 
 ## Notes for a fresh session
 
