@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Evidence, measurement, and review artifact schemas and drift checks."""
-from kit_common import (Finding, HEX64, SHA, identifier, keys, nonempty, require, strings)
+from kit_common import Finding, HEX64, SHA, identifier, nonempty
 
 EVIDENCE_VERSION = 1
 MEASUREMENT_VERSION = 1
@@ -123,7 +123,8 @@ def validate_run_evidence(data):
         if not required <= set(record):
             findings.append(Finding('EVIDENCE_INVALID', 'Evidence record has missing fields', where))
             continue
-        if not (identifier(record['requirement']) and identifier(record['check']) and identifier(record['evidence_kind'])):
+        if not (identifier(record['requirement']) and identifier(record['check'])
+                and identifier(record['evidence_kind'])):
             findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence record identifiers', where))
         if record['status'] not in ('PASS', 'FAIL', 'BLOCKED'):
             findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence record status', where))
@@ -137,6 +138,72 @@ def validate_run_evidence(data):
                 and all(isinstance(v, str) and (HEX64.fullmatch(v) or SHA.fullmatch(v))
                         for v in record_hashes.values())):
             findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence record hashes', where))
+            continue
+        if isinstance(data.get('sha'), str) and isinstance(data.get('base'), str) and isinstance(hashes, dict):
+            expected = {'sha': data['sha'], 'base': data['base'],
+                        'code_sha256': hashes.get('code_sha256'), 'policy_sha256': hashes.get('policy_sha256'),
+                        'runner_sha256': hashes.get('runner_sha256'),
+                        'playbook_sha256': playbook.get('sha256') if isinstance(playbook, dict) else None}
+            if any(record_hashes[key] != value for key, value in expected.items()):
+                findings.append(Finding('EVIDENCE_INVALID',
+                                        'Evidence record hashes do not match the artifact subject', where))
     if not isinstance(data.get('measurements'), list):
         findings.append(Finding('EVIDENCE_INVALID', 'Evidence measurements must be a list'))
+    return findings
+
+
+def hashes_equal(hashes, current, keys):
+    return [key for key in keys if hashes.get(key) != current.get(key)]
+
+
+def drift_findings(artifact, policy, current_hashes, ancestor_predicate=None):
+    findings = []
+    requirements = {item['id']: item for item in policy['requirements']}
+    checks = {item['id']: item for item in policy['checks']}
+    for index, record in enumerate(artifact.get('records', [])):
+        where = {'record': index, 'requirement': record.get('requirement'), 'check': record.get('check')}
+        rid, cid = record.get('requirement'), record.get('check')
+        check = checks.get(cid)
+        if rid not in requirements or check is None or rid not in check['requirements']:
+            findings.append(Finding('ORPHANED_EVIDENCE',
+                                    'Evidence record references an unknown or unlinked requirement or check', where))
+            continue
+        if record.get('evidence_kind') != check['evidence_kind']:
+            findings.append(Finding('EVIDENCE_INVALID',
+                                    'Evidence record kind does not match the policy check kind', where))
+    if ancestor_predicate is not None and ancestor_predicate(artifact):
+        return findings
+    mismatched = []
+    if artifact.get('sha') != current_hashes.get('sha'):
+        mismatched.append('sha')
+    if artifact.get('base') != current_hashes.get('base'):
+        mismatched.append('base')
+    if artifact.get('task') != current_hashes.get('task'):
+        mismatched.append('task')
+    artifact_hashes = artifact.get('hashes', {})
+    for key in ('code_sha256', 'policy_sha256', 'runner_sha256'):
+        if artifact_hashes.get(key) != current_hashes.get(key):
+            mismatched.append(key)
+    artifact_playbook = artifact.get('playbook', {})
+    if artifact_playbook.get('id') != current_hashes.get('playbook_id'):
+        mismatched.append('playbook_id')
+    if artifact_playbook.get('sha256') != current_hashes.get('playbook_sha256'):
+        mismatched.append('playbook_sha256')
+    if mismatched:
+        findings.append(Finding('STALE_EVIDENCE',
+                                'Evidence does not match the current verification subject: ' + ', '.join(mismatched),
+                                {'mismatched': mismatched, 'artifact_sha': artifact.get('sha')}))
+    return findings
+
+
+def coverage_findings(policy, fresh_records, profile):
+    if profile != 'full':
+        return []
+    passed = {record.get('requirement') for record in fresh_records if record.get('status') == 'PASS'}
+    findings = []
+    for item in policy['requirements']:
+        if item['method'] == 'machine' and item['id'] not in passed:
+            findings.append(Finding('UNPROVED_REQUIREMENT',
+                                    f"Machine requirement {item['id']} has no fresh passing evidence",
+                                    {'requirement': item['id']}))
     return findings

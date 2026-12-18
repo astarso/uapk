@@ -24,6 +24,8 @@ REPORT_VERSION = 2
 
 
 def validate(policy):
+    forbidden = evidence.find_acceptance_keys(policy)
+    require(forbidden is None, f'SELF_ACCEPTANCE_FORBIDDEN: {forbidden.message if forbidden else ""}')
     keys(policy, 'version state requirements checks protected_paths', 'Policy')
     version = policy['version']
     if type(version) is int and version == 1:
@@ -41,6 +43,8 @@ def validate_check_measure(policy_path, item):
 
 
 def validate_v2(policy):
+    forbidden = evidence.find_acceptance_keys(policy)
+    require(forbidden is None, f'SELF_ACCEPTANCE_FORBIDDEN: {forbidden.message if forbidden else ""}')
     keys(policy, 'version state requirements checks protected_paths', 'Policy')
     require(type(policy['version']) is int and policy['version'] == POLICY_VERSION, 'Unsupported version')
     require(policy['state'] in ('draft', 'configured'), 'Unknown state')
@@ -85,7 +89,7 @@ def validate_v2(policy):
     return requirements, checks
 
 
-def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=None):
+def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=None, evidence_paths=()):
     require(profile in ('fast', 'full'), 'Unknown profile')
     root, output = validate_output(root, output)
     policy, policy_hash = load(policy_path)
@@ -95,6 +99,8 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     require(plan_path is not None, '--plan is required for policy version 2')
     require(task_id is not None, '--task is required for policy version 2')
     plan, _ = load(plan_path)
+    forbidden = evidence.find_acceptance_keys(plan)
+    require(forbidden is None, f'SELF_ACCEPTANCE_FORBIDDEN: {forbidden.message if forbidden else ""}')
     workplan.validate(plan)
     task = workplan.task_by_id(plan, task_id)
     require('playbook' in task, f'{task_id}: task must declare a playbook')
@@ -109,11 +115,18 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     except subprocess.CalledProcessError as exc:
         raise ValueError('base must be an ancestor of the commit under test') from exc
     require(plan['base'] == base, 'Plan base does not match --base')
+    supplied = []
+    for evidence_path in evidence_paths:
+        path = Path(evidence_path)
+        data, raw_hash = load(path)
+        supplied.append((path, data, raw_hash))
+    excludes = sorted({path.resolve().relative_to(root).as_posix() for path, _, _ in supplied
+                       if path.resolve().is_relative_to(root)})
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     directory = output.stat()
     log_stats = {}
     runner_sha256 = runner_digest(TOOLS_DIR, RUNTIME_MODULES)
-    code_sha256 = git_tree_digest(root, target)
+    code_sha256 = git_tree_digest(root, target, excludes)
     report = {'version': REPORT_VERSION, 'scope': 'machine-checks-only', 'profile': profile, 'sha': target,
               'base': base, 'code_sha256': code_sha256, 'policy_sha256': policy_hash,
               'runner_sha256': runner_sha256, 'playbook': {'id': playbook.id, 'sha256': playbook.sha256},
@@ -123,6 +136,44 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     selected = [c for c in checks.values() if profile == 'full' or c['tier'] == 'fast']
     records = []
     record_collection = False
+    gate_findings = []
+    supplied_valid = []
+    ancestor_records = []
+    current_hashes = {'sha': target, 'base': base, 'task': task_id, 'code_sha256': code_sha256,
+                      'policy_sha256': policy_hash, 'runner_sha256': runner_sha256,
+                      'playbook_id': playbook.id, 'playbook_sha256': playbook.sha256}
+
+    for path, data, _ in supplied:
+        forbidden = evidence.find_acceptance_keys(data)
+        if forbidden is not None:
+            gate_findings.append(Finding(forbidden.code, forbidden.message,
+                                         {**forbidden.where, 'evidence': path.name}))
+            continue
+        schema = evidence.validate_run_evidence(data)
+        if schema:
+            for item in schema:
+                gate_findings.append(Finding(item.code, item.message, {**item.where, 'evidence': path.name}))
+            continue
+        supplied_valid.append((path, data))
+
+    def valid_ancestor(artifact):
+        sha = artifact.get('sha')
+        if sha == target or artifact.get('base') != base or artifact.get('task') != task_id:
+            return False
+        if artifact.get('playbook') != {'id': playbook.id, 'sha256': playbook.sha256}:
+            return False
+        hashes = artifact.get('hashes', {})
+        if (hashes.get('policy_sha256') != policy_hash or hashes.get('runner_sha256') != runner_sha256):
+            return False
+        try:
+            resolved = git(root, 'rev-parse', '--verify', sha + '^{commit}').decode().strip()
+            if resolved != sha:
+                return False
+            git(root, 'merge-base', '--is-ancestor', sha, target)
+            git(root, 'merge-base', '--is-ancestor', base, sha)
+            return git_tree_digest(root, sha, excludes) == hashes.get('code_sha256')
+        except (subprocess.SubprocessError, ValueError):
+            return False
 
     def not_run(item, reason):
         return {'id': item['id'], 'status': 'NOT_RUN', 'reason': reason, 'exit_code': None}
@@ -139,7 +190,7 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             if violations:
                 finding = Finding('SCOPE_VIOLATION', 'Changed paths are outside the selected task writes',
                                   {'task': task_id, 'paths': violations})
-                report['findings'].append(finding.as_dict())
+                gate_findings.append(finding)
                 report['reason'] = 'SCOPE_VIOLATION'
             else:
                 record_collection = True
@@ -162,9 +213,6 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
                     if head(root) != target or not clean(root):
                         report['reason'] = 'WORKTREE_CHANGED'
                         break
-                if not report['reason']:
-                    statuses = {c['status'] for c in report['checks']}
-                    report['status'] = 'FAIL' if 'FAIL' in statuses else 'BLOCKED' if 'BLOCKED' in statuses else 'PASS'
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         report['reason'] = f'RUNNER_ERROR: {exc}'
     check_output_dir(output, directory)
@@ -186,6 +234,33 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             report['status'] = 'BLOCKED'
             report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
             check['evidence_integrity'] = 'FAIL'
+
+    for path, artifact in supplied_valid:
+        drift = evidence.drift_findings(artifact, policy, current_hashes, valid_ancestor)
+        gate_findings.extend(drift)
+        if not drift and valid_ancestor(artifact):
+            ancestor_records.extend(artifact['records'])
+
+    if record_collection and not report['reason']:
+        if profile == 'full':
+            gate_findings.extend(playbooks.check_required_evidence(playbook, records, ancestor_records))
+        gate_findings.extend(evidence.coverage_findings(policy, records, profile))
+
+    report['findings'].extend(item.as_dict() for item in gate_findings)
+    if not report['reason']:
+        statuses = {c['status'] for c in report['checks']}
+        if 'FAIL' in statuses:
+            report['status'] = 'FAIL'
+        elif 'BLOCKED' in statuses:
+            report['status'] = 'BLOCKED'
+            if gate_findings:
+                report['reason'] = gate_findings[0].code
+        elif gate_findings:
+            report['status'] = 'BLOCKED'
+            report['reason'] = gate_findings[0].code
+        else:
+            report['status'] = 'PASS'
+
     if record_collection:
         check_output_dir(output, directory)
         document = evidence.build_run_evidence(task_id, playbook, base, target,
@@ -216,6 +291,7 @@ def main():
     cmd.add_argument('--base')
     cmd.add_argument('--plan', type=Path)
     cmd.add_argument('--task')
+    cmd.add_argument('--evidence', type=Path, action='append', default=[])
     cmd.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     policy = args.policy or args.root / '.agents/verification.json'
@@ -230,7 +306,7 @@ def main():
                       'See .agents/guides/verification.md')
             return 0 if data['state'] == 'configured' else 2
         result = run(args.root, policy, args.profile, args.base, args.out,
-                     plan_path=args.plan, task_id=args.task)
+                     plan_path=args.plan, task_id=args.task, evidence_paths=args.evidence)
         for check in result['checks']:
             if check['status'] in ('FAIL', 'BLOCKED') or check.get('evidence_integrity') == 'FAIL':
                 reason = 'EVIDENCE_INTEGRITY_FAILURE' if check.get('evidence_integrity') == 'FAIL' else check['reason']

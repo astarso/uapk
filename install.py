@@ -12,7 +12,7 @@ DISTRIBUTION = {
     '.gitattributes', '.gitignore', 'install.py', 'INSTALL.md', 'README.md', 'README.ru.md', 'CHANGELOG.md',
     'docs/agent-evaluation.md',
     'tests/__init__.py', 'tests/test_install.py', 'tests/test_adr.py',
-    'tests/test_verify.py', 'tests/test_workplan.py',
+    'tests/test_verify.py', 'tests/test_workplan.py', 'tests/test_playbooks.py',
 }
 ADR = Path('docs/adr/README.md')
 

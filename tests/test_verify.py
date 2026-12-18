@@ -55,13 +55,14 @@ class VerifyTests(unittest.TestCase):
         self.git('add', '.')
         self.git('commit', '-qm', 'test')
 
-    def run_checks(self, profile='full', base=True, *, plan=None, task=None, use_plan=True):
+    def run_checks(self, profile='full', base=True, *, plan=None, task=None, use_plan=True, evidence=()):
         self.path.write_text(json.dumps(self.p))
         if use_plan:
             self.plan_path.write_text(json.dumps(plan or self.plan))
         return verify.run(self.root, self.path, profile, self.base if base else None, self.out,
                           plan_path=self.plan_path if use_plan else None,
-                          task_id=self.task if task is None else task)
+                          task_id=self.task if task is None else task,
+                          evidence_paths=evidence)
 
     @unittest.skipUnless(sys.platform == 'linux', 'POSIX locale')
     def test_utf8_policy_in_ascii_locale(self):
@@ -435,3 +436,190 @@ class VerifyTests(unittest.TestCase):
             verify.run(self.root, self.path, 'full', self.base, self.out, task_id='T-01')
         with self.assertRaisesRegex(ValueError, '--task is required'):
             verify.run(self.root, self.path, 'full', self.base, self.out, plan_path=self.plan_path)
+
+    def _write_generated_evidence(self, mutate=None):
+        r = self.run_checks()
+        self.assertEqual(r['status'], 'PASS')
+        source = self.out / 'evidence.json'
+        document = json.loads(source.read_text())
+        if mutate is not None:
+            mutate(document)
+        target = self.folder / 'supplied-evidence.json'
+        target.write_text(json.dumps(document))
+        return target
+
+    def test_feature_requires_acceptance_pass(self):
+        self.p['checks'][1]['evidence_kind'] = 'general'
+        r = self.run_checks()
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'PLAYBOOK_EVIDENCE_MISSING')
+        self.assertIn('PLAYBOOK_EVIDENCE_MISSING', {f['code'] for f in r['findings']})
+
+    def test_refactoring_requires_behavior_pin_and_equivalence(self):
+        plan = copy.deepcopy(self.plan)
+        plan['tasks'][0]['playbook'] = 'refactoring'
+        self.p['checks'][0]['evidence_kind'] = 'behavior_pin'
+        self.p['checks'][1]['evidence_kind'] = 'general'
+        r = self.run_checks(plan=plan)
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'PLAYBOOK_EVIDENCE_MISSING')
+        self.out = self.folder / 'second'
+        self.p['checks'][1]['evidence_kind'] = 'equivalence'
+        r = self.run_checks(plan=plan)
+        self.assertEqual(r['status'], 'PASS')
+
+    def _bug_fix_setup(self):
+        self.p['checks'].append({
+            'id': 'regression',
+            'argv': [sys.executable, '-c',
+                     "from pathlib import Path; raise SystemExit(Path('src/value').read_text() != 'fixed')"],
+            'cwd': '.', 'timeout_seconds': 5, 'tier': 'fast',
+            'evidence_kind': 'regression', 'requirements': ['R1']})
+        self.plan['tasks'][0]['playbook'] = 'bug-fix'
+        (self.root / 'src').mkdir()
+        (self.root / 'src' / 'value').write_text('broken')
+        self.commit()
+        self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
+        fail_out = self.folder / 'fail-out'
+        failing = verify.run(self.root, self.path, 'full', self.base, fail_out,
+                             plan_path=self.plan_path, task_id='T-01')
+        self.assertNotEqual(failing['status'], 'PASS')
+        failing_evidence = json.loads((fail_out / 'evidence.json').read_text())
+        self.assertTrue(any(rec['check'] == 'regression' and rec['status'] == 'FAIL'
+                            for rec in failing_evidence['records']))
+        (self.root / 'src' / 'value').write_text('fixed')
+        self.commit()
+        return fail_out / 'evidence.json'
+
+    def test_bug_fix_requires_failing_ancestor_evidence(self):
+        failing_evidence = self._bug_fix_setup()
+        out_no_ancestor = self.folder / 'no-ancestor'
+        self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
+        blocked = verify.run(self.root, self.path, 'full', self.base, out_no_ancestor,
+                             plan_path=self.plan_path, task_id='T-01')
+        self.assertEqual(blocked['status'], 'BLOCKED')
+        self.assertEqual(blocked['reason'], 'PLAYBOOK_EVIDENCE_MISSING')
+        out_fixed = self.folder / 'fixed-out'
+        passed = verify.run(self.root, self.path, 'full', self.base, out_fixed,
+                            plan_path=self.plan_path, task_id='T-01',
+                            evidence_paths=[failing_evidence])
+        self.assertEqual(passed['status'], 'PASS')
+
+    def test_bug_fix_rejects_invalid_ancestor_chain(self):
+        failing_evidence = self._bug_fix_setup()
+        original = json.loads(failing_evidence.read_text())
+        variants = {
+            'wrong_check': lambda d: d['records'][-1].update(check='unit'),
+            'wrong_policy_hash': lambda d: (
+                d['hashes'].update(policy_sha256='f' * 64),
+                [r['hashes'].update(policy_sha256='f' * 64) for r in d['records']]),
+            'wrong_subject_sha': lambda d: (
+                d.update(sha=self.base),
+                [r['hashes'].update(sha=self.base) for r in d['records']]),
+        }
+        for name, mutate in variants.items():
+            with self.subTest(name=name):
+                document = copy.deepcopy(original)
+                mutate(document)
+                path = self.folder / f'{name}.json'
+                path.write_text(json.dumps(document))
+                out = self.folder / f'out-{name}'
+                result = verify.run(self.root, self.path, 'full', self.base, out,
+                                    plan_path=self.plan_path, task_id='T-01',
+                                    evidence_paths=[path])
+                self.assertNotEqual(result['status'], 'PASS')
+                codes = {f['code'] for f in result['findings']}
+                self.assertTrue({'STALE_EVIDENCE', 'PLAYBOOK_EVIDENCE_MISSING', 'EVIDENCE_INVALID'} & codes)
+
+    def test_stale_evidence_blocks(self):
+        supplied = self._write_generated_evidence()
+        self.p['checks'][0]['argv'] = [sys.executable, '-c', 'print("changed")']
+        self.out = self.folder / 'stale-out'
+        r = self.run_checks(evidence=[supplied])
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'STALE_EVIDENCE')
+        self.assertIn('STALE_EVIDENCE', {f['code'] for f in r['findings']})
+
+    def test_orphan_evidence_blocks(self):
+        def mutate(document):
+            document['records'][0]['requirement'] = 'R-ORPHAN'
+        supplied = self._write_generated_evidence(mutate)
+        self.out = self.folder / 'orphan-out'
+        r = self.run_checks(evidence=[supplied])
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'ORPHANED_EVIDENCE')
+
+    def test_missing_observation_blocks(self):
+        supplied = self._write_generated_evidence(lambda d: d['records'][0].pop('observation'))
+        self.out = self.folder / 'missing-observation'
+        r = self.run_checks(evidence=[supplied])
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'MISSING_OBSERVATION')
+        self.assertIn('MISSING_OBSERVATION', {f['code'] for f in r['findings']})
+
+    def test_missing_defeater_blocks(self):
+        supplied = self._write_generated_evidence(lambda d: d['records'][0].pop('defeater'))
+        self.out = self.folder / 'missing-defeater'
+        r = self.run_checks(evidence=[supplied])
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'MISSING_DEFEATER')
+        self.assertIn('MISSING_DEFEATER', {f['code'] for f in r['findings']})
+
+    def test_free_text_defeater_rejected(self):
+        supplied = self._write_generated_evidence(lambda d: d['records'][0].update(defeater='it would fail'))
+        self.out = self.folder / 'free-text'
+        r = self.run_checks(evidence=[supplied])
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertIn('EVIDENCE_INVALID', {f['code'] for f in r['findings']})
+
+    def test_self_acceptance_keys_forbidden(self):
+        plan = copy.deepcopy(self.plan)
+        plan['tasks'][0]['acceptance'] = 'accepted'
+        with self.assertRaisesRegex(ValueError, 'SELF_ACCEPTANCE_FORBIDDEN'):
+            self.run_checks(plan=plan)
+        p = policy()
+        p['acceptance'] = 'accepted'
+        with self.assertRaisesRegex(ValueError, 'SELF_ACCEPTANCE_FORBIDDEN'):
+            verify.validate(p)
+        supplied = self._write_generated_evidence(lambda d: d.update(acceptance='accepted'))
+        self.out = self.folder / 'self-acceptance'
+        r = self.run_checks(evidence=[supplied])
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'SELF_ACCEPTANCE_FORBIDDEN')
+        self.assertNotIn('accepted', json.dumps(r))
+
+    def test_unproved_machine_requirement_blocks(self):
+        self.p['requirements'].append({'id': 'R3', 'source': 'SPEC#3', 'description': 'Other', 'method': 'machine'})
+        self.p['checks'][1]['requirements'] = ['R3']
+        self.p['checks'][0]['argv'] = ['unavailable-command-9f3a']
+        r = self.run_checks()
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'UNPROVED_REQUIREMENT')
+        self.assertIn('UNPROVED_REQUIREMENT', {f['code'] for f in r['findings']})
+
+    def test_code_digest_excludes_evidence_path(self):
+        (self.root / 'evidence.json').write_text('one')
+        self.commit()
+        first = verify.head(self.root)
+        digest = verify.git_tree_digest(self.root, first, ['evidence.json'])
+        (self.root / 'evidence.json').write_text('two')
+        self.commit()
+        second = verify.head(self.root)
+        self.assertEqual(digest, verify.git_tree_digest(self.root, second, ['evidence.json']))
+        self.assertNotEqual(digest, verify.git_tree_digest(self.root, second))
+
+    def test_bug_fix_evidence_file_inside_repo_is_excluded_from_code_hash(self):
+        failing_evidence = self._bug_fix_setup()
+        destination = self.root / 'failing-evidence.json'
+        shutil.copyfile(failing_evidence, destination)
+        self.commit()
+        self.plan['tasks'][0]['writes'].append('failing-evidence.json')
+        self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
+        out = self.folder / 'in-repo-evidence'
+        result = verify.run(self.root, self.path, 'full', self.base, out,
+                            plan_path=self.plan_path, task_id='T-01',
+                            evidence_paths=[destination])
+        self.assertEqual(result['status'], 'PASS')

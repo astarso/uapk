@@ -42,10 +42,10 @@ a684ba5d7b48f61c9ec9f66bf198d884772a559b3f7bf0fbcb5e4f54c898d1b8  ./.agents/temp
 170561a69c89f04d357e32017570f60ea2080a8c3a3d16bbe19fa86b1f99b1bd  ./.agents/templates/START_PROMPT.md
 e288b73adf3ba7d086d2a63e10344e29b889dfd19672576e4d431e022b955a01  ./.agents/templates/TASK.md
 7540108fa70a86967add328378546abab5e3f45f6001379550d10e3d335a795f  ./.agents/tools/adr.py
-f69b2d07ce65bd4f9b2587b01557f1673a8e0dc228d606276d275499b4468bf7  ./.agents/tools/evidence.py
+807b31f0ce34d84b9075175b70e77fb923121a01ce138dab9d7803c9f2436f46  ./.agents/tools/evidence.py
 4a69dd95f3284238ece0f2e4e6ba81d1641601e2438adb5681838a1511837765  ./.agents/tools/kit_common.py
 c99ab585de9735026d9fb00988f53c39ef82125916dc9b9edb5a65ad864a2cab  ./.agents/tools/playbooks.py
-2f9a0ab03081acb132e3460e967cfe691292b8ec378c448339e82aa8e745e69d  ./.agents/tools/verify.py
+64f15392ae6850112850885f7918e5e29d80b78962cf936f55124c411dac7fcf  ./.agents/tools/verify.py
 fd4fc22e5cee72bea8626120b2e89a2ad83480c1785d36df071bb2d6dd285e0d  ./.agents/tools/workplan.py
 f086410266cc453f234f422aae023a54d3d06a876025ad1e71d5ada2f40d3119  ./.agents/verification.json
 d60f352d0db1404c70afb4bb8b2ca3fd1c610572aa40720e8a0b7baa7885418c  ./.gitattributes
@@ -57,9 +57,10 @@ bda09b3e6cf49e84db3e2e9c269e0fdb5790f0615992218f744d28aa4f6fd7c8  ./AGENTS.md
 af61bde9ca2efc7df241503f4214f02303b483becb2f3a38afdcc183ae8cbe0a  ./README.ru.md
 8e4f9fddb696b5050180527acd48143a1e1659acc2b32be0e9f55e4d5285b9aa  ./docs/adr/README.md
 0ed148419434320ce1809b5009fd274e3663205a21dd6bbe12eadb9b7715ef3d  ./docs/agent-evaluation.md
-b39b58ef4677b19368dac47c60a61ae778992871a49e0b8f73baf940e4c0960a  ./install.py
+a572dce54dc270bea523c3f7e49bfe7f96391a0d17aa581f5864e53354f02eeb  ./install.py
 050a123cb7bbfcc930fe9a9f323c6542bfc0867160863bd8023271d87008aff2  ./tests/__init__.py
 3edfa97981b82906a79a1aaf3690d38ae6a20e31a1b794ad3b881fb6cd72be38  ./tests/test_adr.py
 145d36f2fe3dfb157f3b0b1a7c337a9e815ec909603eb7ccc1ea49629f455034  ./tests/test_install.py
-1c61dbea84e8f92f272916c732c48bd9fc21690d182a91db8909c63afd3d5f54  ./tests/test_verify.py
+aaf41bc848bece42f16b6f634bc1f8892aa95b7ddb02832d4c0ea6116c321d2e  ./tests/test_playbooks.py
+40aad9e260be7bbffe6e150a42da89d415800eacb89e5174f8a76db34a77ceb6  ./tests/test_verify.py
 5ad0ca3fe7a7d7b293983a871bac9145762f86b2285fac0ac39007a33ef6331a  ./tests/test_workplan.py
