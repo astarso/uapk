@@ -2,9 +2,9 @@
 
 - Status: accepted
 - Date: 2026-12-19
-- Implementation: IN_PROGRESS
-- Verified SHA: -
-- Evidence: -
+- Implementation: VERIFIED
+- Verified SHA: 7c0b9ca0c32dcb2025a1568f427179cf652285ab
+- Evidence: docs/plans/poteto-grace/ACCEPTANCE.md
 - Owner: Project owner
 - Approval: Approved by the project owner at architecture and program-design gates on 2026-12-19
 - Supersedes: -
@@ -31,7 +31,7 @@ Machine requirements now need fresh evidence tied to the actual run, and agents 
 
 ## Verification and implementation
 
-The implementation adds `kit_common.py`, `playbooks.py`, `evidence.py`, `measure.py`, and `replay.py`, extends `verify.py` and `workplan.py`, and updates the installer and checksum manifest. Regression tests cover policy v1 rejection, scope violations, stale/orphan/unproved evidence, missing observation/defeater, self-acceptance keys, playbook rules including the bug-fix ancestor chain, measure outcomes, replay mismatches, and reviewer decision binding. A fresh independent audit revoked the earlier acceptance and identified remaining defects; the current revision is being re-verified and is recorded in [ACCEPTANCE.md](../plans/poteto-grace/ACCEPTANCE.md). This ADR is marked VERIFIED only after the current revision passes independent review.
+The implementation adds `kit_common.py`, `playbooks.py`, `evidence.py`, `measure.py`, and `replay.py`, extends `verify.py` and `workplan.py`, and updates the installer and checksum manifest. Regression tests cover policy v1 rejection, scope violations, stale/orphan/unproved evidence, missing observation/defeater, self-acceptance keys, playbook rules including the bug-fix ancestor chain, measure outcomes, replay mismatches, reviewer decision binding, measurement generation tree-digest provenance, locale/encoding handling, deep JSON/acceptance-scan bounds, and bytecode-free CLI execution. A fresh independent audit revoked the earlier acceptance and identified remaining defects; remediation on branch `fix/audit-round2` resolved all findings, and three independent reviewer sessions confirmed code revision `7c0b9ca0c32dcb2025a1568f427179cf652285ab` with ACCEPT and zero remaining findings at any severity. Reviewer verdicts and verification results (234 tests OK; checksum, ADR structure, draft validation) are recorded in [ACCEPTANCE.md](../plans/poteto-grace/ACCEPTANCE.md).
 
 ## Sources and references
 
