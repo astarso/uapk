@@ -20,15 +20,19 @@
   replay base validation, timeout race, fixture mode preservation, mutant-ID
   case collisions, Unicode/non-UTF-8 exclusion paths, review root/report-check
   validation, Git object-store env overrides, installer non-UTF-8 output,
-  LICENSE manifest coverage, docs consistency, and test gaps. Remediation has
-  been applied on branch `fix/audit-round2` and is awaiting fresh independent
-  confirmation; no acceptance is claimed yet.
+  LICENSE manifest coverage, docs consistency, and test gaps. Remediation
+  commits `5c32943` and `95c5545` have been applied on branch
+  `fix/audit-round2` and are awaiting fresh independent confirmation; no
+  acceptance is claimed yet.
 
 ## Repository state
 
 - Working directory: `/home/astarso/Документы/kit/uapk-main`.
 - Working branch: `fix/audit-round2`; `main` remains at `cb9393e` until the
   remediation passes independent review and is merged.
+- Remediation implementation commit: `95c5545` (`Remediate second independent
+  audit findings`); earlier remediation commit: `5c32943`; acceptance-record
+  updates are docs-only commits after `95c5545`.
 - Initial `main` baseline: `7393927` (`Initial snapshot of the project`).
 - No remote is configured; nothing was pushed or published.
 - Worktree: clean after the remediation commit(s).
@@ -37,8 +41,8 @@
 ## Resuming work
 
 - Requirements: Python 3.10+ and Git, standard library only.
-- Verification on the current remediation: `python3 -B -m unittest` -> 225
-  tests OK; `sha256sum -c SHA256SUMS.txt --quiet` -> OK; `adr.py check` ->
+- Verification on commit `95c5545`: `python3 -B -m unittest` -> 227 tests OK
+  (36.481 s); `sha256sum -c SHA256SUMS.txt --quiet` -> OK; `adr.py check` ->
   structure OK; `verify.py validate` on the repository draft -> exit 2 with
   `Valid structure. State: draft`.
 - Pending: fresh independent reviewers must confirm the remediation commit with
