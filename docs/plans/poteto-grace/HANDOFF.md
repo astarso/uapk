@@ -26,29 +26,27 @@
   code hash, docs/examples/tests).
 - Independent acceptance: three separate reviewer sessions (requirements,
   adversarial code/security, docs/install/CLI) re-reviewed through multiple
-  remediation rounds. On `fed772a` the requirements and adversarial reviewers
-  returned **ACCEPT** with no remaining issues. The docs reviewer found only
-  that this handoff still described a resolved reserved-mutant-ID NIT; the
-  guides now document that `acceptance`/`accepted` mutant IDs
-  (case-insensitive) are reserved and `measure` reports a specific error. This
-  handoff update corrects the stale record and is pending the docs reviewer's
-  confirmation.
-- Remaining work: owner-authorized merge; no implementation, test, or
-  documentation defects are known.
+  remediation rounds and returned **ACCEPT** on final code revision `fed772a`
+  with no remaining blockers, majors, minors, or nits. The docs reviewer also
+  confirmed the corrected handoff `a658ace`. The final acceptance record is
+  [ACCEPTANCE.md](ACCEPTANCE.md); ADR-0001 is marked `VERIFIED` against
+  `fed772a`.
+- Remaining work: none. No implementation, test, or documentation defects are
+  known. Owner authorized local merge; remote publication is not configured.
 
 ## Repository state
 
 - Working directory: `/home/astarso/Документы/kit/uapk-main`.
-- Branch: `feat/poteto-grace`.
+- Branch: `feat/poteto-grace`; the final docs record commit is fast-forwarded
+  to local `main` after acceptance (no remote, nothing published).
 - Implementation commit: `fed772a1f6dd0798754edce57da9bd773404d3ad`
   (`Document reserved bench mutant IDs and clarify error message`).
-- Earlier implementation commits: `78b706b`, `5884b6c`, `7693991`, `586c17a`,
-  `c086ecb`, `a2d1ac5`, `c58034b`, `ac8a3cb`, `8c6d3d7`, `c8fd93d`, `8b1003c`,
-  `590bd92`, `04328e9`.
+- Earlier implementation commits: `a658ace`, `78b706b`, `5884b6c`, `7693991`,
+  `586c17a`, `c086ecb`, `a2d1ac5`, `c58034b`, `ac8a3cb`, `8c6d3d7`, `c8fd93d`,
+  `8b1003c`, `590bd92`, `04328e9`.
 - Initial `main` commit: `7393927` (`Initial snapshot of the project`).
 - No remote is configured; nothing was pushed or published.
-- Uncommitted changes: none; final acceptance record updates are committed as
-  docs-only records.
+- Uncommitted changes: none; acceptance record updates are docs-only.
 - Other contributors: none known; worktree is clean.
 
 ## Resuming work
@@ -63,6 +61,7 @@
     policy -> exit 2 with `Valid structure. State: draft` (expected for draft).
 - Skipped/pending checks: no CI was run (CI not configured; local only).
   No functional, test, or documentation defects remain known; ADR-0001 is
-  `accepted` as an owner-approved decision with `Implementation: IMPLEMENTED`.
-- Next step: docs reviewer confirms this corrected handoff, final acceptance
-  record is added, and the owner decides local merge to `main`.
+  `accepted` as an owner-approved decision with `Implementation: VERIFIED`,
+  `Verified SHA: fed772a1f6dd0798754edce57da9bd773404d3ad`, and the evidence
+  recorded in [ACCEPTANCE.md](ACCEPTANCE.md).
+- Next step: none; work is complete and verified on local `main`.

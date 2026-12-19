@@ -2,9 +2,9 @@
 
 - Status: accepted
 - Date: 2026-12-19
-- Implementation: IMPLEMENTED
-- Verified SHA: -
-- Evidence: -
+- Implementation: VERIFIED
+- Verified SHA: fed772a1f6dd0798754edce57da9bd773404d3ad
+- Evidence: docs/plans/poteto-grace/ACCEPTANCE.md (203 tests OK on fed772a)
 - Owner: Project owner
 - Approval: Approved by the project owner at architecture and program-design gates on 2026-12-19
 - Supersedes: -
