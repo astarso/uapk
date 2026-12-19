@@ -15,6 +15,7 @@ from kit_common import (DEVICE, Finding, HEX64, ID, MAX_JSON, RUNTIME_MODULES, S
                         protected_changes, read_config, relative, repo_relative, require, runner_digest,
                         safe_print, sha256_bytes, strings, utc, validate_output, validate_review_output)
 import evidence
+import grace_model
 import measure
 import playbooks
 import replay
@@ -153,6 +154,12 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
                                      Finding(forbidden.code, forbidden.message, forbidden.where),
                                      task_id=task_id)
     requirements, checks = validate(policy)
+    try:
+        grace = grace_model.load_trusted_model(policy_path)
+    except (OSError, ValueError) as exc:
+        return _write_blocked_report(root, output, profile, base, policy_hash,
+                                     Finding('GRACE_CONFIG_INVALID', str(exc)),
+                                     task_id=task_id, checks=checks)
     catalog = playbooks.validate_playbook_dir(policy_path.parent / 'playbooks')
     require(base is not None, '--base is required for policy version 2')
     require(plan_path is not None, '--plan is required for policy version 2')
@@ -326,25 +333,31 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
                 gate_findings.append(finding)
                 report['reason'] = 'SCOPE_VIOLATION'
             else:
-                record_collection = True
-                hashes = {'sha': target, 'base': base, 'code_sha256': code_sha256,
-                          'policy_sha256': policy_hash, 'runner_sha256': runner_sha256,
-                          'playbook_sha256': playbook.sha256}
-                for item in selected:
-                    if head(root) != target or not clean(root):
-                        report['reason'] = 'WORKTREE_CHANGED'
-                        break
-                    check_output_dir(output, directory)
-                    result, log_stats[item['id']] = execute(root, item, output)
-                    report['checks'].append(result)
-                    for rid in item['requirements']:
-                        records.append(evidence.build_record(rid, item, result, hashes))
-                    if not inputs_unchanged():
-                        report['reason'] = 'VERIFICATION_INPUT_CHANGED'
-                        break
-                    if head(root) != target or not clean(root):
-                        report['reason'] = 'WORKTREE_CHANGED'
-                        break
+                if grace is not None:
+                    grace_findings, _, _ = grace_model.check_static(root, policy, grace)
+                    if grace_findings:
+                        gate_findings.extend(grace_findings)
+                        report['reason'] = grace_findings[0].code
+                if not report['reason']:
+                    record_collection = True
+                    hashes = {'sha': target, 'base': base, 'code_sha256': code_sha256,
+                              'policy_sha256': policy_hash, 'runner_sha256': runner_sha256,
+                              'playbook_sha256': playbook.sha256}
+                    for item in selected:
+                        if head(root) != target or not clean(root):
+                            report['reason'] = 'WORKTREE_CHANGED'
+                            break
+                        check_output_dir(output, directory)
+                        result, log_stats[item['id']] = execute(root, item, output)
+                        report['checks'].append(result)
+                        for rid in item['requirements']:
+                            records.append(evidence.build_record(rid, item, result, hashes))
+                        if not inputs_unchanged():
+                            report['reason'] = 'VERIFICATION_INPUT_CHANGED'
+                            break
+                        if head(root) != target or not clean(root):
+                            report['reason'] = 'WORKTREE_CHANGED'
+                            break
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         report['reason'] = f'RUNNER_ERROR: {exc}'
     check_output_dir(output, directory)
@@ -530,6 +543,11 @@ def main():
             for item in data['checks']:
                 if 'measure' in item:
                     measure.load_bench(policy, item['measure'])
+            grace = grace_model.load_trusted_model(policy)
+            if grace is not None:
+                links = grace_model.validate_trusted_links(grace, data)
+                if links:
+                    raise ValueError(f'{links[0].code}: {links[0].message}')
             safe_print('Valid structure. State:', data['state'], '(structural validation only)')
             if data['state'] == 'draft':
                 safe_print('Define requirements and commands, check coverage, and obtain approval for the configured state. '

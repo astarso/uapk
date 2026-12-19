@@ -25,7 +25,8 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual({p.name for p in self.root.iterdir()}, {'AGENTS.md', '.agents', 'docs'})
         self.assertEqual({p.name for p in (self.root / '.agents/tools').iterdir()},
                          {'verify.py', 'workplan.py', 'adr.py', 'kit_common.py', 'playbooks.py',
-                          'evidence.py', 'measure.py', 'replay.py'})
+                          'evidence.py', 'measure.py', 'replay.py', 'grace.py',
+                          'grace_model.py', 'grace_context.py', 'grace_logs.py'})
         for tool, args, code in [('adr', ['check'], 0), ('verify', ['validate'], 2),
                                  ('workplan', ['.agents/examples/workplan.example.json'], 0)]:
             run = subprocess.run([sys.executable, '-B', f'.agents/tools/{tool}.py', *args],
@@ -98,7 +99,7 @@ class InstallationTests(unittest.TestCase):
         dry = subprocess.run([sys.executable, '-B', 'install.py', '--dry-run', str(target)],
                              env=dict(os.environ, PYTHONIOENCODING='ascii'), capture_output=True)
         self.assertEqual(dry.returncode, 0, dry.stderr)
-        self.assertIn(b'Checked 59 files.', dry.stdout)
+        self.assertIn(b'Checked 63 files.', dry.stdout)
         real = subprocess.run([sys.executable, '-B', 'install.py', str(target)],
                               env=dict(os.environ, PYTHONIOENCODING='ascii'), capture_output=True)
         self.assertEqual(real.returncode, 0, real.stderr)
@@ -111,7 +112,7 @@ class InstallationTests(unittest.TestCase):
         run = subprocess.run([sys.executable, '-B', 'install.py', '--dry-run', bad], capture_output=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertNotIn(b'Traceback', run.stderr)
-        self.assertIn(b'Checked 59 files.', run.stdout)
+        self.assertIn(b'Checked 63 files.', run.stdout)
 
     def test_agent_install_protocol_is_distribution_only(self):
         self.assertIn('INSTALL.md', install.DISTRIBUTION)

@@ -17,7 +17,8 @@ SHA = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})\Z')
 HEX64 = re.compile(r'[0-9a-f]{64}\Z')
 MAX_JSON = 4 * 1024 * 1024
 DEVICE = re.compile(r'(?i)(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)')
-RUNTIME_MODULES = ('kit_common.py', 'workplan.py', 'playbooks.py', 'evidence.py', 'measure.py', 'replay.py', 'verify.py')
+RUNTIME_MODULES = ('kit_common.py', 'workplan.py', 'playbooks.py', 'evidence.py', 'measure.py', 'replay.py',
+                   'grace_logs.py', 'grace_context.py', 'grace_model.py', 'grace.py', 'verify.py')
 GIT_ENV_OVERRIDES = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
                      'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE')
 
@@ -141,6 +142,32 @@ def overlaps(a, b):
 def git(root, *args):
     return subprocess.check_output(['git', '--no-replace-objects', '-C', str(root), *args],
                                    stderr=subprocess.PIPE, timeout=30)
+
+
+def tracked_paths(root):
+    raw = git(root, 'ls-files', '-z')
+    paths = []
+    for entry in raw.split(b'\x00'):
+        if not entry:
+            continue
+        try:
+            paths.append(entry.decode('utf-8'))
+        except UnicodeDecodeError as exc:
+            raise ValueError('Tracked filename is not UTF-8') from exc
+    return paths
+
+
+def validate_repo_root(root):
+    root = Path(root)
+    require(not any(k in os.environ for k in GIT_ENV_OVERRIDES),
+            'Remove Git directory, object-store, or index overrides from the environment')
+    root = root.resolve()
+    try:
+        top = Path(os.fsdecode(git(root, 'rev-parse', '--show-toplevel')).removesuffix('\n')).resolve()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f'--root must point to a Git repository root: {root}') from exc
+    require(top == root, '--root must point to a Git repository root')
+    return root
 
 
 def head(root):

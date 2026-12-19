@@ -92,6 +92,8 @@ def payload():
                  '.agents/tools/verify.py', '.agents/tools/adr.py', '.agents/tools/workplan.py',
                  '.agents/tools/kit_common.py', '.agents/tools/playbooks.py',
                  '.agents/tools/evidence.py', '.agents/tools/measure.py', '.agents/tools/replay.py',
+                 '.agents/tools/grace.py', '.agents/tools/grace_model.py',
+                 '.agents/tools/grace_context.py', '.agents/tools/grace_logs.py',
                  '.agents/playbooks/bug-fix.json', '.agents/playbooks/feature.json',
                  '.agents/playbooks/refactoring.json'):
         if Path(name) not in files:
