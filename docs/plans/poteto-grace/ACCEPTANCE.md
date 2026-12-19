@@ -30,11 +30,19 @@ Fresh audit round 2 findings being remediated:
 
 ## Current state
 
-Remediation for all audit round 2 findings has been applied on branch
-`fix/audit-round2` in commits `5c32943` and `95c5545` (`Remediate second
-independent audit findings`). Verification on `95c5545`: 227 tests OK,
-`SHA256SUMS.txt` OK, `adr.py check` structure OK, draft `validate` exit 2 as
-expected. The current revision is awaiting fresh independent confirmation of
-`95c5545`. No acceptance is claimed here until all three reviewers confirm
-the final code revision with zero remaining findings; the accepted revision,
-verdicts, and verification results will replace this section after that review.
+Remediation for audit round 2 findings has been applied on branch
+`fix/audit-round2` in commits `5c32943`, `95c5545`, and `199827b`
+(`Remediate final re-audit findings and tighten provenance checks`). A
+re-audit of `95c5545` confirmed most fixes but found further defects:
+measurement `sha` provenance must also match the generation commit's full
+tree digest (including rejection of an existing older ancestor with another
+tree), plus locale-safe policy `cwd`/bench paths, output encoding that does
+not change successful install/run status, bounded memory in the iterative
+acceptance-key scan, deep-JSON handling in the playbook loader, and minor
+documentation/test gaps. Those are fixed in `199827b`. Verification on
+`199827b`: 233 tests OK (39.118 s), `SHA256SUMS.txt` OK, `adr.py check`
+structure OK, draft `validate` exit 2 as expected. The current revision is
+awaiting fresh independent confirmation of `199827b`. No acceptance is
+claimed here until all three reviewers confirm the final code revision with
+zero remaining findings; the accepted revision, verdicts, and verification
+results will replace this section after that review.
