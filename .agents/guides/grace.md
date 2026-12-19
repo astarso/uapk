@@ -19,10 +19,11 @@ rest of the KIT.
   "AGENTS.md"}`), and literal relative paths to the four model files:
   `requirements`, `contracts`, `log_schema`, and `scenarios`. The four model
   paths and `config.json` must be distinct inside the grace directory. The
-  context filename is a basename without `/` or `.git`, must not be a Windows
-  device name, and defaults to `AGENTS.md`; it must not collide with a module
-  source path (source extensions may include `.md` when the context filename
-  does not collide).
+  context filename is a Markdown basename ending `.md`, without `/` or
+  `.git`, must not be a Windows device name, defaults to `AGENTS.md`, and must
+  not collide with a module source path. Source extensions may include `.md`;
+  tracked files using the context basename and carrying no module header are
+  treated as context documents and skipped by strict source-header coverage.
 - `requirements.json`: requirements with unique `id`, `title`, `statement`,
   `priority` (`must`, `should`, or `may`), and `source` (`kind` is
   `prototype` or `document`, `path` is a tracked regular non-symlink UTF-8
@@ -146,10 +147,12 @@ python3 .agents/tools/grace.py trace --report ../checks-full-01/report.json \
 `check` validates the trusted model, graph, sources, coverage, and context
 with exit code `0` or `2`. `graph` projects requirements, modules, checks,
 scenarios, and contracts. `trace` validates the full supplied report/check
-schema (including clean PASS checks, no protected changes, nonempty PASS
-checks), evidence schema/acceptance keys, matching report/evidence hashes,
-playbook, excluded paths, and current HEAD commit, then augments the
-projection with evidence and report digests. JSON CLI output is ASCII-escaped
+schema (including clean full PASS checks, fast PASS with NOT_RUN entries,
+integrity-blocked check entries with `evidence_integrity: FAIL`, unique
+non-device check IDs, no protected changes on PASS), evidence
+schema/acceptance keys, matching report/evidence hashes, playbook, excluded
+paths, and current HEAD commit, then augments the projection with evidence
+and report digests. JSON CLI output is ASCII-escaped
 so it remains valid JSON under restrictive stdout encodings.
 
 `verify.py validate` checks the trusted GRACE model structurally when it is
@@ -159,9 +162,10 @@ present. `verify.py run --profile full`:
 2. runs static graph, source, coverage, and context gates before checks;
 3. validates scenario logs and semantic contracts after each scenario-bound
    check passes;
-4. writes `grace-trace.json` before `report.json`, with requirement links,
-   evidence/log hashes, and report/evidence digests. A trace write/collision
-   failure prevents a PASS report from being published.
+4. publishes `evidence.json`, `grace-trace.json`, and `report.json`
+   atomically in that order with requirement links, evidence/log hashes, and
+   report/evidence digests. Any publication failure cleans all three output
+   files so a pre-created forged PASS report cannot survive.
 
 `verify.py replay` reloads the same trusted model, rechecks static gates, and
 revalidates scenario logs and contracts from the replayed checks. Every
@@ -169,10 +173,11 @@ scenario-bound policy check must be present in the evidence records; omitted
 scenario checks block with `EVIDENCE_INVALID`. Trusted GRACE files are folded
 into `runner_sha256`; changing a requirement, scenario, contract, schema, or
 config makes old evidence stale. Candidate headers, prototypes, and generated
-context are bound into `code_sha256`; standard/strict context files must be
-tracked so they are part of that digest. Runs blocked before artifact output
-(invalid GRACE config or self-acceptance blocked reports) omit the trace and
-fall back to the base runner digest only when the trusted model cannot load.
+context are bound into `code_sha256`; a managed context block must be tracked
+in every profile so it is part of that digest (only absent/unmanaged context
+is optional in `light`). Runs blocked before artifact output (invalid GRACE
+config or self-acceptance blocked reports) omit the trace and fall back to the
+base runner digest only when the trusted model cannot load.
 
 GRACE findings use stable codes: `GRACE_CONFIG_INVALID`,
 `GRACE_GRAPH_INVALID`, `GRACE_REQUIREMENT_UNLINKED`,

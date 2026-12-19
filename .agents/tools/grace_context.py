@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import re
 import stat
 import tempfile
 import xml.etree.ElementTree as ET
@@ -70,7 +71,7 @@ def parse_module_header(path, relative_path):
                 continue
             break
         if first < 0:
-            if stripped and stripped not in ('*/', '//', '#'):
+            if stripped and stripped not in ('*', '*/', '//', '#', '--'):
                 raise ValueError(f'{relative_path}: unexpected text in module header')
             continue
         last = stripped.rfind('>')
@@ -141,13 +142,14 @@ def group_module_directories(modules):
 
 def _inline(value):
     text = ' '.join(str(value).split())
-    for old, new in (('&', '&amp;'), ('<', '&lt;'), ('>', '&gt;'), ('`', '&#96;')):
-        text = text.replace(old, new)
-    return text
+    text = text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+    for char in ('`', '*', '[', ']'):
+        text = text.replace(char, '\\' + char)
+    return re.sub(r'(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])', r'\\_', text)
 
 
 def _code(value):
-    text = ' '.join(str(value).split())
+    text = ' '.join(str(value).split()).replace('<', '&lt;').replace('>', '&gt;')
     fence = '`'
     while fence in text:
         fence += '`'

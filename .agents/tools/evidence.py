@@ -340,27 +340,47 @@ def validate_report_structure(report):
         if status == 'PASS' and findings_list:
             findings.append(Finding('REPORT_INVALID', 'PASS report must not contain findings'))
     checks = report['checks']
+    full_check_fields = ('id status exit_code reason argv cwd requirements duration_seconds '
+                         'log log_sha256')
     if not isinstance(checks, list):
         findings.append(Finding('REPORT_INVALID', 'Report checks must be a list'))
     elif status == 'PASS':
         if not checks:
             findings.append(Finding('REPORT_INVALID', 'PASS report checks must be nonempty'))
         seen_lower = set()
+        passed = 0
         for index, item in enumerate(checks):
             if not isinstance(item, dict):
                 findings.append(Finding('REPORT_INVALID', 'PASS report check is not an object',
                                         {'check': index}))
                 break
+            cid = item.get('id')
+            check_status = item.get('status')
+            if not identifier(cid) or DEVICE.match(cid):
+                findings.append(Finding('REPORT_INVALID', 'Invalid report check ID',
+                                        {'check': index}))
+                break
+            if cid.lower() in seen_lower:
+                findings.append(Finding('REPORT_INVALID', 'Duplicate report check ID',
+                                        {'check': cid}))
+                break
+            seen_lower.add(cid.lower())
+            if check_status == 'NOT_RUN':
+                valid_not_run = (report['profile'] == 'fast' and
+                                 set(item) == {'id', 'status', 'reason', 'exit_code'} and
+                                 item.get('exit_code') is None and nonempty(item.get('reason')))
+                if not valid_not_run:
+                    findings.append(Finding('REPORT_INVALID', 'Invalid NOT_RUN report check',
+                                            {'check': index}))
+                    break
+                continue
             try:
-                keys(item, 'id status exit_code reason argv cwd requirements duration_seconds '
-                           'log log_sha256', 'Report check')
+                keys(item, full_check_fields, 'Report check')
             except ValueError as exc:
                 findings.append(Finding('REPORT_INVALID', str(exc), {'check': index}))
                 break
             requirements = item['requirements']
-            cid = item['id']
-            valid = (identifier(cid) and not DEVICE.match(cid) and
-                     item['status'] == 'PASS' and _is_int(item['exit_code']) and
+            valid = (check_status == 'PASS' and _is_int(item['exit_code']) and
                      item['exit_code'] == 0 and item['reason'] is None and
                      isinstance(item['argv'], list) and bool(item['argv']) and
                      all(nonempty(value) for value in item['argv']) and
@@ -375,12 +395,11 @@ def validate_report_structure(report):
                 findings.append(Finding('REPORT_INVALID', 'PASS report check is not a clean PASS',
                                         {'check': index}))
                 break
-            if cid.lower() in seen_lower:
-                findings.append(Finding('REPORT_INVALID', 'Duplicate report check ID',
-                                        {'check': cid}))
-                break
-            seen_lower.add(cid.lower())
+            passed += 1
+        if passed == 0:
+            findings.append(Finding('REPORT_INVALID', 'PASS report must include a passing check'))
     else:
+        seen_lower = set()
         for index, item in enumerate(checks):
             if not isinstance(item, dict):
                 findings.append(Finding('REPORT_INVALID', 'Invalid report check',
@@ -388,35 +407,48 @@ def validate_report_structure(report):
                 continue
             cid = item.get('id')
             check_status = item.get('status')
+            if not identifier(cid) or DEVICE.match(cid):
+                findings.append(Finding('REPORT_INVALID', 'Invalid report check ID',
+                                        {'check': index}))
+                continue
+            if cid.lower() in seen_lower:
+                findings.append(Finding('REPORT_INVALID', 'Duplicate report check ID',
+                                        {'check': cid}))
+                continue
+            seen_lower.add(cid.lower())
             if check_status == 'NOT_RUN':
                 valid = (set(item) == {'id', 'status', 'reason', 'exit_code'} and
-                         identifier(cid) and item.get('exit_code') is None and
-                         nonempty(item.get('reason')))
+                         item.get('exit_code') is None and nonempty(item.get('reason')))
             else:
-                full_keys = {'id', 'status', 'exit_code', 'reason', 'argv', 'cwd',
-                             'requirements', 'duration_seconds', 'log', 'log_sha256'}
-                if set(item) != full_keys or not identifier(cid) or not (
-                        item.get('status') in ('PASS', 'FAIL', 'BLOCKED')):
+                try:
+                    keys(item, full_check_fields, 'Report check', optional='evidence_integrity')
+                except ValueError:
                     valid = False
                 else:
-                    code = item.get('exit_code')
-                    reason_ok = item.get('reason') is None or nonempty(item.get('reason'))
-                    if item['status'] == 'PASS':
-                        state_ok = _is_int(code) and code == 0 and item['reason'] is None
-                    elif item['status'] == 'FAIL':
-                        state_ok = _is_int(code) and code != 0 and reason_ok
+                    integrity = item.get('evidence_integrity')
+                    integrity_ok = integrity is None or integrity == 'FAIL'
+                    if not integrity_ok or not (check_status in ('PASS', 'FAIL', 'BLOCKED')):
+                        valid = False
                     else:
-                        state_ok = code is None and nonempty(item.get('reason'))
-                    reqs = item.get('requirements')
-                    valid = (state_ok and isinstance(item.get('argv'), list) and
-                             bool(item['argv']) and all(nonempty(x) for x in item['argv']) and
-                             (item.get('cwd') == '.' or literal_path(item.get('cwd'))) and
-                             isinstance(reqs, list) and bool(reqs) and
-                             all(identifier(x) for x in reqs) and len(set(reqs)) == len(reqs) and
-                             _is_number(item.get('duration_seconds')) and
-                             0 <= item['duration_seconds'] <= 172800 and
-                             item.get('log') == f'{cid}.log' and
-                             _valid_hash(item.get('log_sha256')))
+                        code = item.get('exit_code')
+                        reason_ok = item.get('reason') is None or nonempty(item.get('reason'))
+                        if check_status == 'PASS':
+                            state_ok = _is_int(code) and code == 0 and item['reason'] is None
+                        elif check_status == 'FAIL':
+                            state_ok = _is_int(code) and code != 0 and reason_ok
+                        else:
+                            state_ok = code is None and nonempty(item.get('reason'))
+                        reqs = item.get('requirements')
+                        valid = (state_ok and isinstance(item.get('argv'), list) and
+                                 bool(item['argv']) and all(nonempty(x) for x in item['argv']) and
+                                 (item.get('cwd') == '.' or literal_path(item.get('cwd'))) and
+                                 isinstance(reqs, list) and bool(reqs) and
+                                 all(identifier(x) for x in reqs) and
+                                 len(set(reqs)) == len(reqs) and
+                                 _is_number(item.get('duration_seconds')) and
+                                 0 <= item['duration_seconds'] <= 172800 and
+                                 item.get('log') == f'{cid}.log' and
+                                 _valid_hash(item.get('log_sha256')))
             if not valid:
                 findings.append(Finding('REPORT_INVALID', 'Invalid report check',
                                         {'check': index}))

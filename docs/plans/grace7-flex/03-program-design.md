@@ -255,8 +255,10 @@ error guard pattern. Exit codes: `0` success/clean, `2` findings or invalid
 input. `graph` emits JSON (`--format json`, default) or Markdown; `trace`
 emits JSON; `logs validate|summarize --file PATH` prints validation status or
 summary JSON; `context --write` updates all module-directory context files and
-prints changed paths; `context` without `--write` checks. No command in
-`verify.py run` writes working-tree files.
+prints changed paths; `context` without `--write` checks. `verify.py run`
+itself does not edit working-tree files; configured checks execute project
+commands and any working-tree change is caught as `WORKTREE_CHANGED` or
+`DIRTY_WORKTREE`.
 
 ### `verify.py` / `replay.py` / `measure.py` changes
 
@@ -283,10 +285,11 @@ and clean/scope checks calls `check_static`; static findings set
 after each PASS result for a check bound to scenarios, call
 `validate_scenario_result` and add findings. Existing report/evidence schemas
 stay exact. For GRACE runs the trace projection and report bytes are
-serialized, `grace-trace.json` is published atomically before `report.json`
-with `report_sha256`/`evidence_sha256`, and publication failures remove
-partial/pre-created report/trace files (non-GRACE runs retain existing
-exclusive report behavior).
+serialized, `evidence.json`, `grace-trace.json`, and `report.json` are
+published atomically in that order with `report_sha256`/`evidence_sha256`, and
+any finalization failure removes evidence/trace/report files so pre-created
+forged PASS reports cannot survive (non-GRACE runs retain existing exclusive
+output behavior).
 
 ## Call stack
 
@@ -349,8 +352,8 @@ main -> verify.run
        grace_model.validate_scenario_result
        -> grace_logs.parse_log_file -> grace_logs.evaluate_assertions
  -> drift/coverage/playbook/measure gates
- -> write evidence.json
- -> serialize report + trace; publish grace-trace.json atomically, then report.json
+ -> serialize evidence, report, trace; publish evidence.json, grace-trace.json, report.json atomically
+    (cleanup all three on failure)
 ```
 
 **`verify.py replay` with GRACE model:**
@@ -462,8 +465,12 @@ test proves trusted-model hash binding.
   `test_precreated_fake_report_is_replaced_and_trace_directory_fails_safely`,
   `test_trace_collision_is_replaced_atomically`,
   `test_trace_directory_collision_leaves_no_report`,
-  `test_policy_self_acceptance_uses_effective_runner`, and
-  `test_ascii_json_outputs_are_valid_json` cover the later audit fixes.
+  `test_policy_self_acceptance_uses_effective_runner`,
+  `test_ascii_json_outputs_are_valid_json`,
+  `test_strict_markdown_sources_and_context_collision`,
+  `test_trace_accepts_fast_and_integrity_reports_rejects_nonpass_duplicates`,
+  and `test_evidence_directory_collision_leaves_no_report` cover the later
+  audit fixes.
 
 Existing tests changed:
 

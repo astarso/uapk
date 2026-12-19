@@ -117,7 +117,8 @@ def _parse_config(data):
         keys(context, 'filename', 'Grace context')
         filename = context['filename']
         require(isinstance(filename, str) and literal_path(filename) and '/' not in filename and
-                not DEVICE.match(filename), 'Invalid context filename')
+                filename.lower().endswith('.md') and not DEVICE.match(filename),
+                'Invalid context filename')
     refs = {}
     for field in ('requirements', 'contracts', 'log_schema', 'scenarios'):
         value = data[field]
@@ -419,6 +420,8 @@ def scan_modules(root, model, tracked=None):
             findings.append(Finding('GRACE_GRAPH_INVALID', str(exc), {'path': relative}))
             continue
         if module is None:
+            if Path(relative).name == model.config.context_filename:
+                continue
             if model.config.rigor == 'strict':
                 findings.append(Finding('GRACE_GRAPH_INVALID',
                                         f'{relative}: missing grace-module header',

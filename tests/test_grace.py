@@ -937,16 +937,42 @@ class GraceTests(unittest.TestCase):
         data = json.loads(original_config)
         data['context'] = {'filename': 'm.py'}
         config.write_text(json.dumps(data))
-        model = grace_model.load_trusted_model(self.policy_path)
-        self.assertEqual(model.config.context_filename, 'm.py')
-        module = grace_context.Module('m', 'src/m.py', 'purpose', ('k',), ('R-001',), ())
+        with self.assertRaisesRegex(ValueError, 'GRACE_CONFIG_INVALID'):
+            grace_model.load_trusted_model(self.policy_path)
+        module = grace_context.Module('m', 'src/m.md', 'purpose', ('k',), ('R-001',), ())
         with self.assertRaisesRegex(ValueError, 'collides with module source'):
-            grace_context.write_context(self.root, 'm.py', {'m': module}, {'requirements': {}})
+            grace_context.write_context(self.root, 'm.md', {'m': module}, {'requirements': {}})
         data = json.loads(original_config)
         data['source_extensions'] = ['.md']
         config.write_text(json.dumps(data))
         self.assertIsNotNone(grace_model.load_trusted_model(self.policy_path))
         config.write_text(original_config)
+
+    def test_strict_markdown_sources_and_context_collision(self):
+        (self.root / 'src' / 'm.py').write_text('VALUE = "keep"\n')
+        config = self.root / '.agents' / 'grace' / 'config.json'
+        original_config = config.read_text()
+        data = json.loads(original_config)
+        data['context'] = {'filename': 'm.py'}
+        config.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'GRACE_CONFIG_INVALID'):
+            grace_model.load_trusted_model(self.policy_path)
+        config.write_text(original_config)
+        (self.root / 'src' / 'm.py').unlink()
+        self.set_rigor('strict')
+        data = json.loads(config.read_text())
+        data['source_extensions'] = ['.py', '.md']
+        config.write_text(json.dumps(data))
+        grace.context_write(self.root, self.policy_path)
+        self.refresh_base()
+        self.assertEqual(grace.check(self.root, self.policy_path), [])
+        self.assertEqual(self.run_verify('strict-md-ok')['status'], 'PASS')
+        (self.root / 'src' / 'notes.md').write_text('plain notes\n')
+        self.refresh_base()
+        findings = grace.check(self.root, self.policy_path)
+        self.assertIn('GRACE_GRAPH_INVALID', {item.code for item in findings})
+        self.assertTrue(any('notes.md: missing grace-module header' in item.message
+                            for item in findings))
 
     def test_context_umask_and_ignored_light_context(self):
         old_mask = os.umask(0o077)
@@ -1130,6 +1156,7 @@ class GraceTests(unittest.TestCase):
         script = (
             'from pathlib import Path\n'
             f'Path({str(out / "report.json")!r}).write_bytes({fake!r})\n'
+            f'Path({str(out / "evidence.json")!r}).write_text(chr(123) + chr(125))\n'
             'raise SystemExit(1)\n')
         self.policy['checks'][0]['argv'] = [sys.executable, '-B', '-c', script]
         self.policy_path.write_text(json.dumps(self.policy))
@@ -1139,6 +1166,9 @@ class GraceTests(unittest.TestCase):
         self.assertEqual(result['status'], 'FAIL')
         disk = json.loads((out / 'report.json').read_text())
         self.assertEqual(disk['status'], 'FAIL')
+        saved_evidence = json.loads((out / 'evidence.json').read_text())
+        self.assertEqual(saved_evidence['kind'], 'run-evidence')
+        self.assertEqual(result['evidence_sha256'], verify.digest_file(out / 'evidence.json'))
         trace = json.loads((out / 'grace-trace.json').read_text())
         self.assertEqual(trace['report_sha256'], verify.digest_file(out / 'report.json'))
         decision = {
@@ -1173,7 +1203,28 @@ class GraceTests(unittest.TestCase):
             verify.run(self.root, self.policy_path, 'full', self.base, out,
                        plan_path=self.plan_path, task_id='T-01')
         self.assertFalse((out / 'report.json').exists())
+        self.assertFalse((out / 'evidence.json').exists())
         self.assertTrue((out / 'grace-trace.json').is_dir())
+
+    def test_evidence_directory_collision_leaves_no_report(self):
+        out = self.folder / 'evidence-dir-attack'
+        legit = self.run_verify('legit-for-evidence-dir')
+        self.assertEqual(legit['status'], 'PASS', legit)
+        fake = (self.folder / 'legit-for-evidence-dir' / 'report.json').read_bytes()
+        script = (
+            'from pathlib import Path\n'
+            f'Path({str(out / "report.json")!r}).write_bytes({fake!r})\n'
+            f'Path({str(out / "evidence.json")!r}).mkdir()\n'
+            'raise SystemExit(1)\n')
+        self.policy['checks'][0]['argv'] = [sys.executable, '-B', '-c', script]
+        self.policy_path.write_text(json.dumps(self.policy))
+        self.refresh_base()
+        with self.assertRaises(OSError):
+            verify.run(self.root, self.policy_path, 'full', self.base, out,
+                       plan_path=self.plan_path, task_id='T-01')
+        self.assertFalse((out / 'report.json').exists())
+        self.assertFalse((out / 'grace-trace.json').exists())
+        self.assertTrue((out / 'evidence.json').is_dir())
 
     def test_draft_run_trace_has_graph_and_effective_runner(self):
         self.set_rigor('standard')
@@ -1308,7 +1359,7 @@ class GraceTests(unittest.TestCase):
         self.assertNotIn('<i>', block)
         self.assertNotIn('\nINJECTED', block)
         self.assertNotIn('```', block)
-        self.assertTrue(block.count('`') % 2 == 0)
+        self.assertEqual(grace_context._code('back`tick'), '``back`tick``')
         self.assertIn('&lt;b&gt;', block)
         self.assertIn('`shop_x`', block)
         self.assertIn('`src/evil INJECTED LINE.py`', block)
@@ -1317,6 +1368,24 @@ class GraceTests(unittest.TestCase):
         self.assertIn('Title_x', block)
         self.assertIn('src/shop_x.py', block)
         self.assertNotIn('&#95;', block)
+        unsafe = grace_context.Module(
+            'safe_module', 'src/safe.md',
+            '[label](https://example.invalid) *em* _edge_ <!-- GRACE-CONTEXT:END -->',
+            ('keyword <!-- GRACE-CONTEXT:END -->',), ('R_001',), ('trap',))
+        unsafe_graph = {'requirements': {'R_001': {
+            'title': '[title](https://evil.example)', 'statement': 'S', 'priority': 'must',
+            'source': {'path': 'src/safe.md', 'anchor': None},
+            'modules': [], 'checks': [], 'scenarios': [], 'contracts': []}}}
+        unsafe_block = grace_context.render_context_block('src', [unsafe], unsafe_graph)
+        self.assertEqual(unsafe_block.count(grace_context.CONTEXT_BEGIN), 1)
+        self.assertEqual(unsafe_block.count(grace_context.CONTEXT_END), 1)
+        self.assertIn('\\[label\\](https://example.invalid)', unsafe_block)
+        self.assertIn('\\*em\\*', unsafe_block)
+        self.assertIn('\\_edge\\_', unsafe_block)
+        self.assertIn('\\[title\\](https://evil.example)', unsafe_block)
+        merged = grace_context.merge_context(None, unsafe_block)
+        self.assertEqual(merged.count(grace_context.CONTEXT_BEGIN), 1)
+        self.assertEqual(merged.count(grace_context.CONTEXT_END), 1)
         requirements_path = self.root / '.agents' / 'grace' / 'requirements.json'
         original = requirements_path.read_text()
         data = json.loads(original)
@@ -1383,6 +1452,45 @@ class GraceTests(unittest.TestCase):
             self.assertIn('GRACE_GRAPH_INVALID', {item.code for item in findings})
         finally:
             scenarios_path.write_text(original_scenarios)
+
+    def test_trace_accepts_fast_and_integrity_reports_rejects_nonpass_duplicates(self):
+        fast = verify.run(self.root, self.policy_path, 'fast', self.base,
+                          self.folder / 'fast-trace', plan_path=self.plan_path, task_id='T-01')
+        self.assertEqual(fast['status'], 'PASS', fast)
+        fast_out = self.folder / 'fast-trace'
+        fast_trace = grace.trace_document(self.root, self.policy_path,
+                                          fast_out / 'report.json', fast_out / 'evidence.json')
+        self.assertEqual(fast_trace['status'], 'PASS')
+        full = self.run_verify('full-for-integrity')
+        self.assertEqual(full['status'], 'PASS', full)
+        full_out = self.folder / 'full-for-integrity'
+        report = json.loads((full_out / 'report.json').read_text())
+        integrity = json.loads(json.dumps(report))
+        integrity['status'] = 'BLOCKED'
+        integrity['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
+        integrity['checks'][0]['evidence_integrity'] = 'FAIL'
+        integrity_path = self.folder / 'integrity-report.json'
+        integrity_path.write_text(json.dumps(integrity))
+        traced = grace.trace_document(self.root, self.policy_path,
+                                      integrity_path, full_out / 'evidence.json')
+        self.assertEqual(traced['status'], 'BLOCKED')
+        duplicate = json.loads(json.dumps(report))
+        duplicate['status'] = 'FAIL'
+        duplicate['reason'] = 'X'
+        duplicate['checks'].append(json.loads(json.dumps(duplicate['checks'][0])))
+        duplicate_path = self.folder / 'duplicate-fail.json'
+        duplicate_path.write_text(json.dumps(duplicate))
+        with self.assertRaisesRegex(ValueError, 'REPORT_INVALID'):
+            grace.trace_document(self.root, self.policy_path, duplicate_path)
+        device = json.loads(json.dumps(report))
+        device['status'] = 'FAIL'
+        device['reason'] = 'X'
+        device['checks'][0]['id'] = 'CON'
+        device['checks'][0]['log'] = 'CON.log'
+        device_path = self.folder / 'device-fail.json'
+        device_path.write_text(json.dumps(device))
+        with self.assertRaisesRegex(ValueError, 'REPORT_INVALID'):
+            grace.trace_document(self.root, self.policy_path, device_path)
 
     def test_policy_self_acceptance_uses_effective_runner(self):
         self.policy['acceptance'] = 'accepted'
@@ -1496,6 +1604,16 @@ class GraceTests(unittest.TestCase):
             '<!-- <requirement ref="R-001"/> -->\n'
             '<!-- </grace-module> -->\n')
         self.assertEqual(grace_context.parse_module_header(html, 'component.html').id, 'ui.component')
+        jsdoc = self.folder / 'jsdoc.js'
+        jsdoc.write_text(
+            '/**\n'
+            ' * <grace-module id="web.jsdoc" purpose="JSDoc module">\n'
+            ' * <keyword>doc</keyword>\n'
+            ' *\n'
+            ' * <requirement ref="R-001"/>\n'
+            ' * </grace-module>\n'
+            ' */\n')
+        self.assertEqual(grace_context.parse_module_header(jsdoc, 'jsdoc.js').id, 'web.jsdoc')
         for name, content in (
             ('no-close.js', '// <grace-module id="x" purpose="x">\n'),
             ('unknown.js', '// <grace-module id="x" purpose="x">\n'

@@ -488,24 +488,46 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         else:
             report['status'] = 'PASS'
 
-    if record_collection:
+    if grace is None:
+        if record_collection:
+            check_output_dir(output, directory)
+            document = evidence.build_run_evidence(task_id, playbook, base, target,
+                                                   {'code_sha256': code_sha256,
+                                                    'policy_sha256': policy_hash,
+                                                    'runner_sha256': runner_sha256},
+                                                   records, measurement_refs, excluded_paths=excludes)
+            with (output / 'evidence.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
+                json.dump(document, f, ensure_ascii=False, indent=2)
+                f.write('\n')
+            report['evidence_sha256'] = digest_file(output / 'evidence.json')
+        report['finished_at'] = utc()
         check_output_dir(output, directory)
-        document = evidence.build_run_evidence(task_id, playbook, base, target,
-                                               {'code_sha256': code_sha256, 'policy_sha256': policy_hash,
-                                                'runner_sha256': runner_sha256},
-                                               records, measurement_refs, excluded_paths=excludes)
-        with (output / 'evidence.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
-            json.dump(document, f, ensure_ascii=False, indent=2)
-            f.write('\n')
-        evidence_document = document
-        report['evidence_sha256'] = digest_file(output / 'evidence.json')
-    report['finished_at'] = utc()
-    check_output_dir(output, directory)
-    report_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode(
-        'utf-8', 'backslashreplace')
-    report_digest = sha256_bytes(report_bytes)
-    trace_bytes = None
-    if grace is not None:
+        report_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode(
+            'utf-8', 'backslashreplace')
+        with (output / 'report.json').open('xb') as stream:
+            stream.write(report_bytes)
+        check_output_dir(output, directory)
+        return report
+
+    try:
+        evidence_document = None
+        evidence_bytes = None
+        if record_collection:
+            check_output_dir(output, directory)
+            document = evidence.build_run_evidence(task_id, playbook, base, target,
+                                                   {'code_sha256': code_sha256,
+                                                    'policy_sha256': policy_hash,
+                                                    'runner_sha256': runner_sha256},
+                                                   records, measurement_refs, excluded_paths=excludes)
+            evidence_document = document
+            evidence_bytes = (json.dumps(document, ensure_ascii=False, indent=2) + '\n').encode(
+                'utf-8', 'backslashreplace')
+            report['evidence_sha256'] = sha256_bytes(evidence_bytes)
+        report['finished_at'] = utc()
+        check_output_dir(output, directory)
+        report_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode(
+            'utf-8', 'backslashreplace')
+        report_digest = sha256_bytes(report_bytes)
         trace = grace_model.build_trace(
             grace, policy, grace_modules, grace_graph, target,
             report=report, evidence=evidence_document,
@@ -513,25 +535,22 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             evidence_sha256=report.get('evidence_sha256'))
         trace_bytes = (json.dumps(trace, ensure_ascii=False, indent=2) + '\n').encode(
             'utf-8', 'backslashreplace')
-    if grace is not None:
-        try:
-            _publish_atomic(output / 'grace-trace.json', trace_bytes)
+        if evidence_bytes is not None:
+            _publish_atomic(output / 'evidence.json', evidence_bytes)
             check_output_dir(output, directory)
-            _publish_atomic(output / 'report.json', report_bytes)
-            check_output_dir(output, directory)
-        except BaseException:
-            for name in ('report.json', 'grace-trace.json'):
-                candidate = output / name
-                try:
-                    if candidate.is_symlink() or candidate.is_file():
-                        candidate.unlink()
-                except OSError:
-                    pass
-            raise
-    else:
-        with (output / 'report.json').open('xb') as stream:
-            stream.write(report_bytes)
+        _publish_atomic(output / 'grace-trace.json', trace_bytes)
         check_output_dir(output, directory)
+        _publish_atomic(output / 'report.json', report_bytes)
+        check_output_dir(output, directory)
+    except BaseException:
+        for name in ('report.json', 'grace-trace.json', 'evidence.json'):
+            candidate = output / name
+            try:
+                if candidate.is_symlink() or candidate.is_file():
+                    candidate.unlink()
+            except OSError:
+                pass
+        raise
     return report
 
 
