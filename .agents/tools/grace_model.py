@@ -298,6 +298,10 @@ def scan_modules(root, model, tracked=None):
             findings.append(Finding('GRACE_GRAPH_INVALID', str(exc), {'path': relative}))
             continue
         if module is None:
+            if model.config.rigor == 'strict':
+                findings.append(Finding('GRACE_GRAPH_INVALID',
+                                        f'{relative}: missing grace-module header',
+                                        {'path': relative}))
             continue
         if module.id in modules:
             findings.append(Finding('GRACE_GRAPH_INVALID',
@@ -372,4 +376,6 @@ def check_static(root, policy, model):
     modules, findings = scan_modules(root, model, tracked)
     findings.extend(validate_trusted_links(model, policy))
     graph = build_graph(model, policy, modules)
+    findings.extend(grace_context.validate_context(root, model.config.context_filename,
+                                                   model.config.rigor, modules, graph))
     return findings, modules, graph
