@@ -253,7 +253,7 @@ def validate_evidence_blob(raw):
         data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_pairs)
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
         return None
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or find_acceptance_keys(data) is not None:
         return None
     if data.get('kind') == 'measurement':
         return 'measurement' if not validate_measurement(data) else None

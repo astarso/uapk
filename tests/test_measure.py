@@ -458,6 +458,17 @@ class MeasureTests(unittest.TestCase):
         artifact = self.measure(name='measure-submodule')
         self.assertEqual(artifact['status'], 'PASS')
 
+    def test_bench_and_blob_reject_acceptance_named_mutant(self):
+        artifact = self.measure(name='measure-accepted-id-before')
+        (self.bench / 'unit.json').write_text(json.dumps({
+            'version': 1, 'target': 'src/value.py',
+            'mutants': [{'id': 'accepted', 'class': 'logic', 'file': 'mutants/m1.py'}]}))
+        with self.assertRaises(ValueError):
+            measure.load_bench(self.path, {'bench': 'bench/unit.json', 'min_kill_rate': 0.75})
+        artifact['hashes']['mutants'] = {'accepted': artifact['hashes']['mutants']['m1']}
+        raw = json.dumps(artifact).encode()
+        self.assertIsNone(evidence.validate_evidence_blob(raw))
+
     def test_validate_cli_checks_measure_bench(self):
         self.write_policy()
         run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
