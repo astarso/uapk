@@ -2,9 +2,9 @@
 
 - Status: accepted
 - Date: 2026-12-19
-- Implementation: IN_PROGRESS
-- Verified SHA: -
-- Evidence: -
+- Implementation: VERIFIED
+- Verified SHA: dc8f4347791ede33e14471c57d4bcae8e8fc5fa6
+- Evidence: docs/plans/grace7-flex/ACCEPTANCE.md
 - Owner: Project owner
 - Approval: Approved by the project owner at software-factory Gates 1-4 on 2026-12-19
 - Supersedes: -
@@ -70,11 +70,18 @@ commands. See the [GRACE guide](../../.agents/guides/grace.md).
 Regression coverage in `tests/test_grace.py` proves clean light, standard,
 and strict flows, graph/trace binding, context update/preservation, log and
 classifier validation, semantic assertion failures, trusted-model stale
-evidence, replay semantic revalidation, prototype/source checks, and planted
-violations. The [program design](../../docs/plans/grace7-flex/03-program-design.md)
-and [slice plan](../../docs/plans/grace7-flex/04-slices.md) record the full
-implementation and test plan. The ADR will be marked `VERIFIED` only after
-independent review of the final implementation revision.
+evidence, replay semantic revalidation, prototype/source checks, planted
+violations, and guarded artifact publication/cleanup. The
+[program design](../../docs/plans/grace7-flex/03-program-design.md) and
+[slice plan](../../docs/plans/grace7-flex/04-slices.md) record the full
+implementation and test plan. Three independent reviewer sessions
+(requirements, adversarial security, and documentation/installation) returned
+ACCEPT with zero remaining findings at any severity on accepted code revision
+`13f789b8a8d13335194fba7e55fa0422681f7a13`; the final verification suite is
+302 tests OK with checksum, ADR structure, and draft validation checks
+passing. The `Verified SHA` above is the docs-only acceptance-record commit
+carrying [ACCEPTANCE.md](../plans/grace7-flex/ACCEPTANCE.md) on top of that
+accepted code revision, with identical code and test trees.
 
 ## Sources and references
 

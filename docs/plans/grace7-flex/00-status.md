@@ -13,7 +13,7 @@
 - [x] Slice 5 — trusted digest and replay/measure integration: effective runner hash, replay semantics, stale evidence
 - [x] Slice 6 — profiles and coverage: light/standard/strict completeness, prototype/anchor checks, graph lint outcomes
 - [x] Slice 7 — trace and distribution: graph/trace CLI, grace-trace.json, docs/examples/ADR/installer/manifest/tests
-- [ ] Slice 8 — hardening and acceptance: full violation matrix, security/regression suite, independent review, records/merge
+- [x] Slice 8 — hardening and acceptance: full violation matrix, security/regression suite, independent review, records/merge
 
 ## Notes for a fresh session
 

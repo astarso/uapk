@@ -40,9 +40,11 @@
   structure OK; `verify.py validate` on the repository draft -> exit 2 with
   `Valid structure. State: draft` as expected.
 - Acceptance and final verdicts are recorded in [ACCEPTANCE.md](ACCEPTANCE.md);
-  ADR-0002 is marked `VERIFIED` for the docs-only acceptance-record commit
-  containing that record on top of the accepted code revision. Local `main` is
-  fast-forwarded to the final acceptance-record commit after verification.
+  ADR-0002 is marked `VERIFIED` with Verified SHA
+  `dc8f4347791ede33e14471c57d4bcae8e8fc5fa6`, the docs-only acceptance-record
+  commit containing that record on top of the accepted code revision. Local
+  `main` is fast-forwarded to the final acceptance-record commit after
+  verification.
 - Pending work: none locally. Remote publication/push was intentionally not
   performed.
 
