@@ -167,7 +167,9 @@ present. `verify.py run --profile full`:
 4. publishes `evidence.json`, `grace-trace.json`, and `report.json`
    atomically in that order with requirement links, evidence/log hashes, and
    report/evidence digests. Any publication failure cleans all three output
-   files so a pre-created forged PASS report cannot survive.
+   files, restoring parent permissions and quarantining a replaced output
+   path when cleanup cannot unlink in place, so a pre-created forged PASS
+   report cannot survive.
 
 `verify.py replay` reloads the same trusted model, rechecks static gates, and
 revalidates scenario logs and contracts from the replayed checks. Every

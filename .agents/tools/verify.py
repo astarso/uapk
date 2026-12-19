@@ -139,39 +139,107 @@ def _publish_atomic(path, data):
                 pass
 
 
-def _quarantine_output(output):
+def _quarantine_output(output, parent_mode=None):
     parent = output.parent
+
+    def attempt():
+        try:
+            container = Path(tempfile.mkdtemp(prefix='.grace-blocked-', dir=str(parent)))
+        except OSError:
+            return False
+        try:
+            os.rename(output, container / 'blocked')
+            return True
+        except OSError:
+            try:
+                container.rmdir()
+            except OSError:
+                pass
+            return False
+
+    if attempt():
+        return True
     try:
-        container = Path(tempfile.mkdtemp(prefix='.grace-blocked-', dir=str(parent)))
+        current_mode = stat.S_IMODE(parent.lstat().st_mode)
+    except OSError:
+        return False
+    restore_mode = parent_mode if parent_mode is not None else current_mode
+    try:
+        os.chmod(parent, restore_mode | stat.S_IRWXU)
     except OSError:
         return False
     try:
-        os.rename(output, container / 'blocked')
-        return True
-    except OSError:
+        return attempt()
+    finally:
         try:
-            container.rmdir()
+            os.chmod(parent, restore_mode)
         except OSError:
             pass
+
+
+def _remove_output_entry(path, parent_mode=None):
+    def attempt_unlink():
+        try:
+            path.unlink()
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+
+    if attempt_unlink():
+        return
+    parent = path.parent
+    try:
+        current_mode = stat.S_IMODE(parent.lstat().st_mode)
+    except OSError:
+        current_mode = None
+    restore_mode = parent_mode if parent_mode is not None else current_mode
+    if current_mode is not None and restore_mode is not None:
+        try:
+            os.chmod(parent, restore_mode | stat.S_IRWXU)
+        except OSError:
+            restore_mode = None
+    try:
+        if attempt_unlink():
+            return
+        if _quarantine_output(path, parent_mode):
+            return
+        raise RuntimeError('Cannot clean up GRACE output path')
+    finally:
+        if current_mode is not None and restore_mode is not None:
+            try:
+                os.chmod(parent, restore_mode)
+            except OSError:
+                pass
+
+
+def _prepare_parent_access(output, parent_mode, parent_directory):
+    if parent_mode is None:
+        return False
+    parent = output.parent
+    try:
+        info = parent.lstat()
+    except OSError:
+        return False
+    if not stat.S_ISDIR(info.st_mode):
+        return False
+    if parent_directory is not None and not os.path.samestat(parent_directory, info):
+        return False
+    try:
+        os.chmod(parent, parent_mode | stat.S_IRWXU)
+        return True
+    except OSError:
         return False
 
 
-def _cleanup_grace_outputs(output, directory):
+def _cleanup_grace_outputs_inner(output, directory, parent_mode):
     try:
         info = output.lstat()
     except OSError:
         return
-    if stat.S_ISLNK(info.st_mode):
-        try:
-            output.unlink()
-        except OSError:
-            _quarantine_output(output)
-        return
-    if stat.S_ISREG(info.st_mode):
-        try:
-            output.unlink()
-        except OSError:
-            _quarantine_output(output)
+    if stat.S_ISLNK(info.st_mode) or stat.S_ISREG(info.st_mode):
+        _remove_output_entry(output, parent_mode)
         return
     if not stat.S_ISDIR(info.st_mode):
         return
@@ -214,12 +282,27 @@ def _cleanup_grace_outputs(output, directory):
             if stat.S_ISLNK(child.st_mode) or stat.S_ISREG(child.st_mode):
                 leftovers.append(candidate)
         if leftovers:
-            if not _quarantine_output(output):
+            if not _quarantine_output(output, parent_mode):
                 try:
                     os.chmod(output, 0)
                 except OSError:
                     pass
                 raise RuntimeError('Cannot clean up GRACE output files')
+
+
+def _cleanup_grace_outputs(output, directory, parent_mode=None, parent_directory=None):
+    prepared = _prepare_parent_access(output, parent_mode, parent_directory)
+    try:
+        _cleanup_grace_outputs_inner(output, directory, parent_mode)
+    finally:
+        if prepared:
+            parent = output.parent
+            try:
+                info = parent.lstat()
+                if parent_directory is None or os.path.samestat(parent_directory, info):
+                    os.chmod(parent, parent_mode)
+            except (OSError, TypeError):
+                pass
 
 
 def _write_blocked_report(root, output, profile, base, policy_hash, finding, *, task_id=None,
@@ -335,6 +418,8 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     excludes = sorted(exclude_set)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     directory = output.stat()
+    parent_directory = output.parent.stat()
+    parent_mode = stat.S_IMODE(parent_directory.st_mode)
     log_stats = {}
     runner_sha256 = grace_model.effective_runner_digest(TOOLS_DIR, policy_path, grace)
     code_sha256 = git_tree_digest(root, target, excludes)
@@ -628,13 +713,13 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             _publish_atomic(output / 'report.json', report_bytes)
             check_output_dir(output, directory)
         except BaseException:
-            _cleanup_grace_outputs(output, directory)
+            _cleanup_grace_outputs(output, directory, parent_mode, parent_directory)
             raise
         return report
 
     except BaseException:
         if grace is not None:
-            _cleanup_grace_outputs(output, directory)
+            _cleanup_grace_outputs(output, directory, parent_mode, parent_directory)
         raise
 
 

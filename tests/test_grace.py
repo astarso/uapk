@@ -1252,7 +1252,7 @@ class GraceTests(unittest.TestCase):
         self.assertFalse(out.is_symlink())
         self.assertFalse((out / 'report.json').exists())
 
-    def test_readonly_output_directory_cleanup_leaves_no_fake_report(self):
+    def test_readonly_output_cleanup_leaves_no_fake_report(self):
         legit = self.run_verify('legit-for-readonly')
         self.assertEqual(legit['status'], 'PASS', legit)
         fake = (self.folder / 'legit-for-readonly' / 'report.json').read_bytes()
@@ -1291,6 +1291,51 @@ class GraceTests(unittest.TestCase):
         self.assertFalse((replaced / 'report.json').exists())
         self.assertFalse((replaced / 'evidence.json').exists())
         self.assertFalse((replaced / 'grace-trace.json').exists())
+        original_mode = stat.S_IMODE(self.folder.stat().st_mode)
+        for parent_mode, label in ((0o555, 'parent-ro-symlink'), (0o000, 'parent-none-symlink')):
+            out = self.folder / f'{label}-out'
+            moved = self.folder / f'{label}-moved'
+            script = (
+                'from pathlib import Path\n'
+                f'p = Path({str(out)!r})\n'
+                f'q = Path({str(moved)!r})\n'
+                'p.rename(q)\n'
+                'p.symlink_to(q)\n'
+                f'(q / "report.json").write_bytes({fake!r})\n'
+                f'Path({str(self.folder)!r}).chmod({parent_mode})\n'
+                'raise SystemExit(1)\n')
+            self.policy['checks'][0]['argv'] = [sys.executable, '-B', '-c', script]
+            self.policy_path.write_text(json.dumps(self.policy))
+            self.refresh_base()
+            try:
+                with self.assertRaises((OSError, ValueError)):
+                    verify.run(self.root, self.policy_path, 'full', self.base, out,
+                               plan_path=self.plan_path, task_id='T-01')
+                self.assertFalse(out.is_symlink())
+                self.assertFalse((out / 'report.json').exists())
+                self.assertEqual(stat.S_IMODE(self.folder.stat().st_mode), original_mode)
+            finally:
+                self.folder.chmod(original_mode)
+        file_out = self.folder / 'readonly-parent-file-out'
+        script = (
+            'import shutil\n'
+            'from pathlib import Path\n'
+            f'p = Path({str(file_out)!r})\n'
+            'shutil.rmtree(p)\n'
+            f'p.write_bytes({fake!r})\n'
+            f'Path({str(self.folder)!r}).chmod(0o555)\n'
+            'raise SystemExit(1)\n')
+        self.policy['checks'][0]['argv'] = [sys.executable, '-B', '-c', script]
+        self.policy_path.write_text(json.dumps(self.policy))
+        self.refresh_base()
+        try:
+            with self.assertRaises((OSError, ValueError)):
+                verify.run(self.root, self.policy_path, 'full', self.base, file_out,
+                           plan_path=self.plan_path, task_id='T-01')
+            self.assertFalse(file_out.exists())
+            self.assertEqual(stat.S_IMODE(self.folder.stat().st_mode), original_mode)
+        finally:
+            self.folder.chmod(original_mode)
 
     def test_evidence_directory_collision_leaves_no_report(self):
         out = self.folder / 'evidence-dir-attack'

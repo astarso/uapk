@@ -472,7 +472,7 @@ test proves trusted-model hash binding.
   `test_evidence_directory_collision_leaves_no_report`,
   `test_replaced_output_directory_leaves_no_fake_report`,
   `test_symlink_replaced_output_directory_leaves_no_fake_report`, and
-  `test_readonly_output_directory_cleanup_leaves_no_fake_report` cover the
+  `test_readonly_output_cleanup_leaves_no_fake_report` cover the
   later audit fixes.
 
 Existing tests changed:
