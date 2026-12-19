@@ -2,16 +2,16 @@
 """Measure checker quality on a clean tree and planted mutants."""
 from contextlib import contextmanager
 from dataclasses import dataclass
-import json
 import os
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 import tempfile
 
-from kit_common import (Finding, HEX64, check_output_dir, digest_file, execute, git, git_tree_digest, head,
-                        identifier, keys, literal_path, load, nonempty, read_config, require, runner_digest,
-                        RUNTIME_MODULES, sha256_bytes, strings)
+from kit_common import (RUNTIME_MODULES, check_output_dir, clean, digest_file, execute, git, git_tree_digest,
+                        head, identifier, keys, literal_path, load, read_config, require, runner_digest,
+                        sha256_bytes)
 
 BENCH_VERSION = 1
 MUTANT_STATUSES = frozenset({'KILLED', 'SURVIVED', 'INVALID'})
@@ -29,6 +29,7 @@ class Mutant:
 class Bench:
     target: str
     clean: Path | None
+    clean_sha256: str | None
     mutants: tuple[Mutant, ...]
     sha256: str
 
@@ -52,10 +53,12 @@ def load_bench(policy_path, measure_config):
     keys(data, 'version target mutants', 'Bench', optional='clean')
     require(type(data['version']) is int and data['version'] == BENCH_VERSION, 'Invalid bench version')
     require(literal_path(data['target']), 'Bench target must be a literal repository path')
-    clean = None
+    clean_file = None
+    clean_hash = None
     if 'clean' in data:
         require(literal_path(data['clean']), 'Bench clean must be a literal path')
-        clean = _trusted_file(bench_path.parent / data['clean'], policy_dir)
+        clean_file = _trusted_file(bench_path.parent / data['clean'], policy_dir)
+        clean_hash = digest_file(clean_file)
     require(isinstance(data['mutants'], list) and data['mutants'], 'Bench mutants must be a nonempty list')
     require(len(data['mutants']) <= 1024, 'Bench exceeds 1024 mutants')
     mutants = []
@@ -69,15 +72,21 @@ def load_bench(policy_path, measure_config):
         path = _trusted_file(bench_path.parent / item['file'], policy_dir)
         mutants.append(Mutant(mid, item['class'], path, digest_file(path)))
         seen.add(mid)
-    return Bench(data['target'], clean, tuple(mutants), bench_hash)
+    return Bench(data['target'], clean_file, clean_hash, tuple(mutants), bench_hash)
 
 
 def _copy_tracked(root, staged):
-    raw = git(root, 'ls-files', '-z')
+    raw = git(root, 'ls-files', '--stage', '-z')
     for entry in raw.split(b'\x00'):
         if not entry:
             continue
-        rel = Path(os.fsdecode(entry))
+        meta, sep, path_bytes = entry.partition(b'\t')
+        require(sep == b'\t', 'Malformed git index entry')
+        fields = meta.split(b' ')
+        require(len(fields) >= 3, 'Malformed git index entry')
+        if fields[0] == b'160000':
+            continue  # Gitlinks are not materialized in the staged copy.
+        rel = Path(os.fsdecode(path_bytes))
         require(not rel.is_absolute() and '..' not in rel.parts, f'Unsafe tracked path: {rel}')
         source = root / rel
         destination = staged / rel
@@ -96,10 +105,11 @@ def staged_copy(root, output=None, *, target=None, source=None):
     with tempfile.TemporaryDirectory(prefix='uapk-measure-') as tmp:
         staged = Path(tmp) / 'root'
         staged.mkdir()
+        staged = staged.resolve()
         _copy_tracked(Path(root), staged)
         if target is not None and source is not None:
             destination = staged / target
-            require(destination.parent.resolve().is_relative_to(staged.resolve()),
+            require(destination.parent.resolve().is_relative_to(staged),
                     'Bench target escapes the staged copy')
             destination.parent.mkdir(parents=True, exist_ok=True)
             if destination.is_symlink() or destination.exists():
@@ -142,17 +152,37 @@ def measure_check(root, policy_path, policy, check_id, output, runner_sha256):
     check_output_dir(output, directory)
     executed = []
 
+    def input_problem():
+        try:
+            if head(root) != sha or not clean(root):
+                return 'WORKTREE_CHANGED'
+            if sha256_bytes(read_config(policy_path)) != policy_hash:
+                return 'VERIFICATION_INPUT_CHANGED'
+            if runner_digest(Path(__file__).resolve().parent, RUNTIME_MODULES) != runner_sha256:
+                return 'VERIFICATION_INPUT_CHANGED'
+            current = load_bench(policy_path, config)
+            if current.sha256 != bench.sha256 or current.clean_sha256 != bench.clean_sha256:
+                return 'VERIFICATION_INPUT_CHANGED'
+            if {m.id: m.sha256 for m in current.mutants} != {m.id: m.sha256 for m in bench.mutants}:
+                return 'VERIFICATION_INPUT_CHANGED'
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            return 'VERIFICATION_INPUT_CHANGED'
+        return None
+
     with staged_copy(root, output, target=bench.target, source=bench.clean) as staged:
         clean_result, clean_stat = execute(staged, check, output, log_name='clean.log')
         executed.append((clean_result, clean_stat))
-
-    observation = {'clean': _observation_result(clean_result), 'results': [],
-                   'counts': {'killed': 0, 'survived': 0, 'invalid': 0}, 'kill_rate': None}
+    blocked = input_problem()
+    results = []
+    counts = {'killed': 0, 'survived': 0, 'invalid': 0}
+    observation = {'clean': _observation_result(clean_result), 'results': results,
+                   'counts': counts, 'kill_rate': None}
     status, reason = 'BLOCKED', 'CLEAN_FAILED'
-    if clean_result['status'] == 'PASS':
-        results = []
-        counts = {'killed': 0, 'survived': 0, 'invalid': 0}
+    if blocked is None and clean_result['status'] == 'PASS':
         for mutant in bench.mutants:
+            blocked = input_problem()
+            if blocked is not None:
+                break
             with staged_copy(root, output, target=bench.target, source=mutant.file) as staged:
                 result, log_stat = execute(staged, check, output, log_name=f'mutant-{mutant.id}.log')
             executed.append((result, log_stat))
@@ -161,18 +191,22 @@ def measure_check(root, policy_path, policy, check_id, output, runner_sha256):
                             'exit_code': result['exit_code'], 'reason': result['reason'],
                             'log': result['log'], 'log_sha256': result['log_sha256']})
             counts[mutant_status.lower()] += 1
-        observation['results'] = results
-        observation['counts'] = counts
+            blocked = input_problem()
+            if blocked is not None:
+                break
         total = len(results)
         if total:
-            kill_rate = counts['killed'] / total
-            observation['kill_rate'] = kill_rate
-        if counts['invalid']:
+            observation['kill_rate'] = counts['killed'] / total
+        if blocked is not None:
+            status, reason = 'BLOCKED', blocked
+        elif counts['invalid']:
             status, reason = 'BLOCKED', 'INVALID_MUTANT'
         elif observation['kill_rate'] is None or observation['kill_rate'] + 1e-12 < min_kill_rate:
             status, reason = 'FAIL', 'LOW_KILL_RATE'
         else:
             status, reason = 'PASS', None
+    elif blocked is not None:
+        status, reason = 'BLOCKED', blocked
 
     for result, log_stat in executed:
         log = output / result['log']
@@ -184,10 +218,10 @@ def measure_check(root, policy_path, policy, check_id, output, runner_sha256):
         if not intact:
             status, reason = 'BLOCKED', 'EVIDENCE_INTEGRITY_FAILURE'
             break
+    final_problem = input_problem()
+    if final_problem is not None and status == 'PASS':
+        status, reason = 'BLOCKED', final_problem
     check_output_dir(output, directory)
-    if (sha256_bytes(read_config(policy_path)) != policy_hash or
-            runner_digest(Path(__file__).resolve().parent, RUNTIME_MODULES) != runner_sha256):
-        raise RuntimeError('VERIFICATION_INPUT_CHANGED')
     artifact = {
         'version': 1,
         'kind': 'measurement',
@@ -195,6 +229,7 @@ def measure_check(root, policy_path, policy, check_id, output, runner_sha256):
         'sha': sha,
         'hashes': {'code_sha256': code_sha256, 'policy_sha256': policy_hash,
                    'runner_sha256': runner_sha256, 'bench_sha256': bench.sha256,
+                   'clean_sha256': bench.clean_sha256,
                    'mutants': {mutant.id: mutant.sha256 for mutant in bench.mutants}},
         'observation': observation,
         'defeater': {'kind': 'measurement_replay_differs', 'check': check_id,

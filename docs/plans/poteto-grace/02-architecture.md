@@ -293,14 +293,17 @@ documented.
    stale -> `STALE_EVIDENCE`; `BLOCKED` -> `INVALID_MEASUREMENT`; `FAIL` ->
    `LOW_KILL_RATE`.
 10. Write `report.json`, logs, and `evidence.json`; recompute evidence and
-    report integrity as today. `fast` runs the same scope/schema/playbook
-    checks that apply, but does not require full-profile coverage or
-    measurements for checks not in the fast tier; its status remains partial
-    (`NOT_RUN` visible) and it never grants acceptance.
-11. Status/exit codes stay `PASS=0`, `FAIL=1`, `BLOCKED=2`: check failures keep
-    `FAIL`; any gate finding or check `BLOCKED` yields `BLOCKED` with
-    `findings: [{"code": ..., "message": ..., "where": {...}}]` and a concise
-    `reason`.
+    report integrity as today. `fast` runs the same scope/schema/drift checks
+    that apply, but skips full-profile coverage, playbook required-evidence
+    rules, and measurements for checks not in the fast tier; its status remains
+    partial (`NOT_RUN` visible), it never grants acceptance, and `review`
+    rejects non-`full` reports.
+11. Status/exit codes stay `PASS=0`, `FAIL=1`, `BLOCKED=2`: an executed check
+    failure keeps `FAIL` (findings are still recorded and `reason` carries the
+    first gate finding code when present); gate-only findings or a check
+    `BLOCKED` yield `BLOCKED` with `findings: [{"code": ..., "message": ...,
+    "where": {...}}]` and a concise `reason` (`CHECK_BLOCKED` when no finding
+    code applies).
 
 ### `verify.py measure`
 
@@ -324,9 +327,12 @@ documented.
 
 ### `verify.py review`
 
-Validates a reviewer decision file against a `PASS` report, requires manual
-criteria decisions for acceptance, writes `review.json` to a new `--out`
-directory, and returns 0 on valid accepted/rejected decision, 2 otherwise.
+Validates a reviewer decision file against a complete `full`-profile `PASS`
+report (version 2, no findings or protected changes, all checks PASS with exit
+0, valid evidence hash), requires manual criteria decisions for acceptance,
+writes `review.json` to a new `--out` directory outside the repository, and
+returns 0 on valid accepted/rejected decision, 2 otherwise. `fast` or partial
+reports are rejected.
 
 ## External
 

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import evidence
 import measure
@@ -310,8 +311,128 @@ class MeasureTests(unittest.TestCase):
             "sys.exit(0)\n")
         self.p['checks'][0]['argv'] = [sys.executable, '-c', code]
         self.write_policy()
-        with self.assertRaisesRegex(RuntimeError, 'VERIFICATION_INPUT_CHANGED'):
-            verify.run_measure(self.root, self.path, 'unit', self.folder / 'measure-policy-change')
+        artifact = verify.run_measure(self.root, self.path, 'unit', self.folder / 'measure-policy-change')
+        self.assertEqual(artifact['status'], 'BLOCKED')
+        self.assertEqual(artifact['reason'], 'VERIFICATION_INPUT_CHANGED')
+
+    def test_malformed_measurement_artifacts_block_without_crash(self):
+        artifact = self.measure()
+        base_path = self.folder / 'measure' / 'measurement.json'
+        original = json.loads(base_path.read_text())
+
+        def clean_shape(doc):
+            doc['observation']['clean'] = 'x'
+            doc['observation']['results'][0]['id'] = 'other'
+
+        def clean_empty(doc):
+            doc['observation']['clean'] = {}
+            doc['observation']['results'][0]['id'] = 'other'
+
+        def bad_rate(doc):
+            doc['observation']['results'] = []
+            doc['observation']['counts'] = {'killed': 0, 'survived': 0, 'invalid': 0}
+            doc['observation']['kill_rate'] = 'x'
+            doc['defeater']['expected_kill_rate'] = 'x'
+
+        def null_rate(doc):
+            doc['min_kill_rate'] = None
+
+        def contradictory_exits(doc):
+            doc['observation']['clean']['exit_code'] = 7
+            for item in doc['observation']['results']:
+                item['exit_code'] = 0
+
+        for name, mutate in (('clean_shape', clean_shape), ('clean_empty', clean_empty),
+                             ('bad_rate', bad_rate), ('null_rate', null_rate),
+                             ('contradictory_exits', contradictory_exits)):
+            with self.subTest(name=name):
+                document = json.loads(json.dumps(original))
+                mutate(document)
+                findings = evidence.validate_measurement(document)
+                self.assertTrue(findings, name)
+                path = self.folder / f'bad-measure-{name}.json'
+                path.write_text(json.dumps(document))
+                result = self.full(name=f'full-{name}', evidence_paths=[path])
+                self.assertEqual(result['status'], 'BLOCKED')
+                self.assertTrue((self.folder / f'full-{name}' / 'report.json').is_file())
+                self.assertIn('EVIDENCE_INVALID', {f['code'] for f in result['findings']})
+                self.assertNotEqual(result['status'], 'PASS')
+
+    def test_full_stale_when_clean_fixture_changes(self):
+        clean_file = self.bench / 'clean' / 'value.py'
+        clean_file.parent.mkdir(parents=True)
+        clean_file.write_text('good')
+        (self.bench / 'unit.json').write_text(json.dumps({
+            'version': 1, 'target': 'src/value.py', 'clean': 'clean/value.py',
+            'mutants': [{'id': 'm1', 'class': 'boundary', 'file': 'mutants/m1.py'}]}))
+        artifact = self.measure()
+        self.assertEqual(artifact['status'], 'PASS')
+        self.assertIsInstance(artifact['hashes']['clean_sha256'], str)
+        self.assertEqual(len(artifact['hashes']['clean_sha256']), 64)
+        path = self.folder / 'measure' / 'measurement.json'
+        clean_file.write_text('EVIL')
+        r = self.full(name='full-clean-stale', evidence_paths=[path])
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'STALE_EVIDENCE')
+        self.assertIn('clean_sha256', r['findings'][0]['where']['mismatched'])
+
+    def test_measure_detects_worktree_change_during_run(self):
+        target = self.root / 'src' / 'value.py'
+        code = (
+            "from pathlib import Path; import sys\n"
+            f"Path({str(target)!r}).write_text('tampered')\n"
+            "sys.exit(0)\n")
+        self.p['checks'][0]['argv'] = [sys.executable, '-c', code]
+        artifact = self.measure(name='measure-worktree-change')
+        self.assertEqual(artifact['status'], 'BLOCKED')
+        self.assertEqual(artifact['reason'], 'WORKTREE_CHANGED')
+
+    def test_measure_detects_bench_mutation_during_run(self):
+        mutant = self.bench / 'mutants' / 'm1.py'
+        code = (
+            "from pathlib import Path; import sys\n"
+            f"Path({str(mutant)!r}).write_text('tampered')\n"
+            "sys.exit(0)\n")
+        self.p['checks'][0]['argv'] = [sys.executable, '-c', code]
+        artifact = self.measure(name='measure-bench-change')
+        self.assertEqual(artifact['status'], 'BLOCKED')
+        self.assertEqual(artifact['reason'], 'VERIFICATION_INPUT_CHANGED')
+
+    def test_full_detects_bench_change_during_check(self):
+        bench_file = self.bench / 'unit.json'
+        self.p['checks'][0]['argv'] = [
+            sys.executable, '-c',
+            f"from pathlib import Path; p=Path({str(bench_file)!r}); "
+            "p.write_text(p.read_text() + ' '); print('ok')"]
+        r = self.full(name='full-bench-tamper')
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'VERIFICATION_INPUT_CHANGED')
+
+    def test_measure_works_with_symlinked_tempdir(self):
+        real = self.folder / 'tmp-real'
+        real.mkdir()
+        link = self.folder / 'tmp-link'
+        link.symlink_to(real, target_is_directory=True)
+        with patch.object(tempfile, 'tempdir', str(link)):
+            artifact = self.measure(name='measure-symlink-tmp')
+        self.assertEqual(artifact['status'], 'PASS')
+
+    def test_measure_repository_with_gitlink_submodule(self):
+        sub = self.folder / 'subrepo'
+        sub.mkdir()
+        def git(repo, *args):
+            return subprocess.run(['git', '-C', str(repo), *args], check=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        git(sub, 'init', '-q')
+        git(sub, 'config', 'user.name', 'Test')
+        git(sub, 'config', 'user.email', 'test@example.invalid')
+        (sub / 'x').write_text('x')
+        git(sub, 'add', '.')
+        git(sub, 'commit', '-qm', 'sub')
+        git(self.root, '-c', 'protocol.file.allow=always', 'submodule', 'add', str(sub), 'vendor/sub')
+        self.commit()
+        artifact = self.measure(name='measure-submodule')
+        self.assertEqual(artifact['status'], 'PASS')
 
     def test_validate_cli_checks_measure_bench(self):
         self.write_policy()

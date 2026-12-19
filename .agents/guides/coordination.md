@@ -11,8 +11,9 @@ Copy the [example](../examples/workplan.example.json) to `plan.json`. Set `base`
 | `id` | `"T-02"` | Unique task identifier |
 | `title` | `"Update the client"` | Expected outcome |
 | `depends_on` | `["T-01"]` | Tasks to complete, verify, and integrate before starting |
-| `writes` | `["src/client"]` | Files or directories the task may change |
+| `writes` | `["src/client"]` | Files or directories the task may change; `verify.py run` checks the real diff against this list |
 | `resources` | `["test-db"]` | Resources that require exclusive access |
+| `playbook` | `"feature"` | Playbook routed for this task (`bug-fix`, `feature`, or `refactoring`); required by `verify.py run` for the selected task. See [playbooks and evidence](playbooks.md). |
 
 ```sh
 python3 .agents/tools/workplan.py plan.json

@@ -57,7 +57,7 @@ If the agent's session ends before the task is finished, the next contributor ca
 
 - **Consistent engineering practices.** Git workflows, requirements, architecture, code quality, security, and documentation follow the same project rules regardless of which agent performs the task.
 - **Verifiable results.** Instead of a simple "done", you get clear acceptance criteria, the checks actually performed, machine evidence tied to hashes, replayable observations, known limitations, and the relevant code revision.
-- **Enforceable discipline.** Policy version 2 combines structured playbooks and engineering principles with blocking gates for scope, stale or missing evidence, weak checkers, and self-acceptance.
+- **Enforceable discipline.** Policy version 2 combines structured playbooks and engineering principles with blocking gates for scope, stale or missing evidence, weak checkers (when `measure` is configured and checked by the `full` profile), and self-acceptance.
 - **Persistent engineering context.** Important decisions and requirements live in the project rather than only in a chat history.
 - **Support for complex development work.** When necessary, you can divide tasks among contributors, coordinate dependencies, and review work through defined acceptance stages (gates).
 - **A proportionate process.** For a small fix, rules, a clear task, and tests are enough. You do not need to create an ADR, introduce gates, or fill out every template for every change.
@@ -185,7 +185,7 @@ Run the following commands from your project's root directory.
 | Task | Command |
 |---|---|
 | [Validate policy and playbooks](.agents/guides/verification.md) | `python3 .agents/tools/verify.py validate` |
-| [Measure a checker on planted defects](.agents/guides/playbooks.md#measure) | `python3 .agents/tools/verify.py measure --check unit --out ../measure-unit` |
+| [Measure a configured checker on planted defects](.agents/guides/playbooks.md#measure) | `python3 .agents/tools/verify.py measure --check unit --out ../measure-unit` |
 | [Run verification for a commit](.agents/guides/verification.md) | `python3 .agents/tools/verify.py run --profile full --base "$BASE_SHA" --plan plan.json --task T-01 --out ../checks-full-01` |
 | [Replay recorded evidence](.agents/guides/playbooks.md#replay-and-review) | `python3 .agents/tools/verify.py replay --evidence ../checks-full-01/evidence.json --out ../replay-01` |
 | [Record a reviewer decision](.agents/guides/playbooks.md#replay-and-review) | `python3 .agents/tools/verify.py review --report ../checks-full-01/report.json --decision review.json --out ../review-01` |
@@ -194,7 +194,7 @@ Run the following commands from your project's root directory.
 
 By default, the [verification policy](.agents/verification.json) is in the `draft` state with policy version 2. In this state, `validate` returns exit code `2`. To enable verification, map the requirements to real project commands using the [example configuration](.agents/examples/verification.example.json), assign an `evidence_kind` to each check, and declare a playbook on each verified workplan task. Make sure the commands detect failures and agree on the transition to `configured`. Projects with policy version 1 must migrate following the [verification guide](.agents/guides/verification.md).
 
-For instructions on running checks against a specific commit, pass `--plan`, `--task`, and `--evidence` for playbook chains or measurements as described in the [verification guide](.agents/guides/verification.md) and [playbooks guide](.agents/guides/playbooks.md). A successful run confirms only the selected commands and gates. Independent review is required before merging; `verify.py review` records the reviewer's separate decision.
+For instructions on running checks against a specific commit, pass `--base`, `--plan`, and `--task`; add `--evidence` for playbook chains or measurements as described in the [verification guide](.agents/guides/verification.md) and [playbooks guide](.agents/guides/playbooks.md). The `measure` command requires a check with a configured `measure` bench and `min_kill_rate`; the shipped example includes one under `.agents/examples/measure-bench/`. A successful run confirms only the selected commands and gates, and only a `full` `PASS` report can be reviewed. Independent review is required before merging; `verify.py review` records the reviewer's separate decision.
 
 ## Developing the KIT
 

@@ -81,6 +81,14 @@ class PlaybookTests(unittest.TestCase):
         ancestor[0]['check'] = 'reg'
         self.assertEqual(playbooks.check_required_evidence(playbook, target, ancestor), [])
 
+    def test_unhashable_rule_values_rejected(self):
+        for field, value in (('kind', ['acceptance']), ('outcome', {'x': 1}), ('subject', ['target'])):
+            with self.subTest(field=field):
+                data = sample()
+                data['required_evidence'][0][field] = value
+                with self.assertRaises(ValueError):
+                    playbooks.validate_playbook(data)
+
     def test_playbook_loader_rejects_bad_file(self):
         data = copy.deepcopy(sample())
         data['id'] = 'wrong'

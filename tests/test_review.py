@@ -185,6 +185,53 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'SELF_ACCEPTANCE_FORBIDDEN'):
             verify.review(report2, path, self.folder / 'review-self-report')
 
+    def test_review_rejects_fast_and_minimal_reports(self):
+        self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
+        fast_out = self.folder / 'fast-run'
+        fast_report = verify.run(self.root, self.path, 'fast', self.base, fast_out,
+                                 plan_path=self.plan_path, task_id='T-01')
+        self.assertEqual(fast_report['status'], 'PASS')
+        fast_path = fast_out / 'report.json'
+        decision = self.decision_for(fast_path, fast_report)
+        decision_path = self.supply('fast-decision.json', decision)
+        with self.assertRaisesRegex(ValueError, 'REPORT_NOT_PASS'):
+            verify.review(fast_path, decision_path, self.folder / 'review-fast')
+        minimal = {'status': 'PASS', 'integration_authorized': False, 'manual_requirements': [],
+                   'sha': 'a' * 40, 'base': 'b' * 40, 'policy_sha256': 'c' * 64,
+                   'runner_sha256': 'd' * 64}
+        minimal_path = self.supply('minimal-report.json', minimal)
+        minimal_decision = {
+            'version': 1, 'kind': 'review-decision', 'reviewer': 'x', 'decision': 'accepted',
+            'report_sha256': verify.digest_file(minimal_path), 'sha': minimal['sha'],
+            'base': minimal['base'], 'policy_sha256': minimal['policy_sha256'],
+            'runner_sha256': minimal['runner_sha256'], 'manual_requirements': []}
+        decision_path = self.supply('minimal-decision.json', minimal_decision)
+        with self.assertRaisesRegex(ValueError, 'REVIEW_INVALID'):
+            verify.review(minimal_path, decision_path, self.folder / 'review-minimal')
+
+    def test_review_output_inside_repo_or_symlink_parent_rejected(self):
+        report_path, report = self.make_report()
+        decision_path = self.supply('decision.json', self.decision_for(report_path, report))
+        inside = self.root / 'review-inside'
+        with self.assertRaises(ValueError):
+            verify.review(report_path, decision_path, inside, root=self.root)
+        self.assertFalse(inside.exists())
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                              'review', '--report', str(report_path), '--decision', str(decision_path),
+                              '--out', str(inside)], capture_output=True)
+        self.assertEqual(run.returncode, 2)
+        self.assertFalse(inside.exists())
+        parent = self.folder / 'parent-real'
+        parent.mkdir()
+        alias = self.folder / 'parent-link'
+        alias.symlink_to(parent, target_is_directory=True)
+        outside_alias = self.folder / 'outside-alias'
+        outside_alias.symlink_to(self.root, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            verify.review(report_path, decision_path, outside_alias / 'through-link', root=self.root)
+        self.assertFalse((self.root / 'through-link').exists())
+
     def test_review_existing_output_preserved(self):
         report_path, report = self.make_report()
         decision_path = self.supply('decision.json', self.decision_for(report_path, report))

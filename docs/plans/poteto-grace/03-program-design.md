@@ -148,7 +148,8 @@ def build_record(requirement: str, check: dict, result: dict,
                  hashes: Mapping[str, object]) -> dict[str, object]: ...
 def build_run_evidence(task: str, playbook: Playbook, base: str, sha: str,
                        hashes: Mapping[str, str], records: Sequence[dict],
-                       measurements: Sequence[dict]) -> dict[str, object]: ...
+                       measurements: Sequence[dict],
+                       excluded_paths: Sequence[str] = ()) -> dict[str, object]: ...
 def validate_run_evidence(data: dict) -> list[Finding]: ...
 def validate_measurement(data: dict) -> list[Finding]: ...
 def record_hashes(record: dict) -> dict[str, str]: ...
@@ -219,7 +220,8 @@ def run_measure(root: Path, policy_path: Path, check_id: str,
                 output: Path) -> dict[str, object]: ...
 def run_replay(root: Path, policy_path: Path, evidence_path: Path,
                output: Path) -> dict[str, object]: ...
-def review(report_path: Path, decision_path: Path, output: Path) -> dict[str, object]: ...
+def review(report_path: Path, decision_path: Path, output: Path,
+           root: Path | None = None) -> dict[str, object]: ...
 def main() -> int: ...
 ```
 
@@ -279,8 +281,9 @@ main
     -> write logs, report.json, evidence.json
 ```
 
-**Run (fast):** same path; policy/plan/task/schema/scope gates apply; checks
-are fast-tier only; full coverage and measure gates are not required.
+**Run (fast):** same path; policy/plan/task/schema/scope/drift checks apply;
+checks are fast-tier only; full coverage, playbook required-evidence rules, and
+measure gates are deferred to `full`; `review` rejects non-`full` reports.
 
 **Measure:**
 
@@ -460,7 +463,8 @@ timeouts, dirty/untracked, file modifications, symlink cwd). New tests:
    runner files inside `.agents` are also part of the code tree hash, so
    changing them changes both hashes (still STALE, just redundant).
 4. **Fast profile still requires plan/task/base and enforces scope/schema/
-   playbook evidence** (only full coverage and measure are deferred). This
+   drift checks** while full coverage, playbook required-evidence rules, and
+   measure are deferred to `full`; `review` rejects non-`full` reports. This
    keeps discipline mandatory but makes quick ad-hoc `fast` runs impossible
    without a workplan.
 5. **Measure classification**: any nonzero exit (including timeout or a mutant

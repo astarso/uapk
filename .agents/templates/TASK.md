@@ -10,6 +10,7 @@
 ## Where applicable
 
 - Base SHA, dependencies, and shared resources
+- Playbook (`bug-fix`, `feature`, or `refactoring`) and declared `writes`
 - Changes to protected files and approval
 - Migration and recovery plan
 - Merge request link

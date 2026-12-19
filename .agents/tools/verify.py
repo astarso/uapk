@@ -11,8 +11,9 @@ sys.dont_write_bytecode = True
 
 from kit_common import (DEVICE, Finding, HEX64, ID, MAX_JSON, RUNTIME_MODULES, SHA, changed_paths,
                         check_output_dir, clean, digest_file, digest_stream, execute, git, git_tree_digest, head,
-                        identifier, keys, literal_path, load, nonempty, overlaps, protected_changes, read_config,
-                        relative, require, runner_digest, strings, utc, validate_output)
+                        identifier, keys, literal_path, load, nonempty, overlaps, protected_changes,
+                        read_config, relative, repo_relative, require, runner_digest, sha256_bytes,
+                        strings, utc, validate_output, validate_review_output)
 import evidence
 import measure
 import playbooks
@@ -78,7 +79,8 @@ def validate_v2(policy):
         strings(item['requirements'], identifier, cid)
         require(all(r in requirements and requirements[r]['method'] == 'machine' for r in item['requirements']),
                 f'{cid}: unknown or manual requirement')
-        require(item['evidence_kind'] in playbooks.EVIDENCE_KINDS, f'{cid}: invalid evidence_kind')
+        require(isinstance(item['evidence_kind'], str) and item['evidence_kind'] in playbooks.EVIDENCE_KINDS,
+                f'{cid}: invalid evidence_kind')
         if 'measure' in item:
             validate_check_measure(None, item)
         checks[cid] = item
@@ -91,10 +93,45 @@ def validate_v2(policy):
     return requirements, checks
 
 
+def _write_blocked_report(root, output, profile, base, policy_hash, finding, *, task_id=None,
+                          playbook=None, manual=None, checks=None, reason=None):
+    target = head(root)
+    try:
+        code_sha256 = git_tree_digest(root, target, [])
+    except (subprocess.SubprocessError, ValueError):
+        code_sha256 = '0' * 64
+    runner_sha256 = runner_digest(TOOLS_DIR, RUNTIME_MODULES)
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    directory = output.stat()
+    not_run = [{'id': item['id'], 'status': 'NOT_RUN', 'reason': reason or finding.code,
+                'exit_code': None} for item in (checks or {}).values()]
+    report = {'version': REPORT_VERSION, 'scope': 'machine-checks-only', 'profile': profile,
+              'sha': target, 'base': base, 'code_sha256': code_sha256, 'policy_sha256': policy_hash,
+              'runner_sha256': runner_sha256,
+              'playbook': {'id': playbook.id, 'sha256': playbook.sha256} if playbook is not None
+              else {'id': 'none', 'sha256': '0' * 64},
+              'task': task_id if identifier(task_id) else 'none', 'excluded_paths': [],
+              'started_at': utc(), 'status': 'BLOCKED', 'reason': reason or finding.code,
+              'findings': [finding.as_dict()], 'checks': not_run,
+              'manual_requirements': manual or [], 'protected_changes': [],
+              'integration_authorized': False, 'evidence_sha256': None, 'finished_at': utc()}
+    check_output_dir(output, directory)
+    with (output / 'report.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
+        json.dump(report, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    check_output_dir(output, directory)
+    return report
+
+
 def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=None, evidence_paths=()):
     require(profile in ('fast', 'full'), 'Unknown profile')
     root, output = validate_output(root, output)
     policy, policy_hash = load(policy_path)
+    forbidden = evidence.find_acceptance_keys(policy)
+    if forbidden is not None:
+        return _write_blocked_report(root, output, profile, base, policy_hash,
+                                     Finding(forbidden.code, forbidden.message, forbidden.where),
+                                     task_id=task_id)
     requirements, checks = validate(policy)
     catalog = playbooks.validate_playbook_dir(policy_path.parent / 'playbooks')
     require(base is not None, '--base is required for policy version 2')
@@ -102,7 +139,18 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     require(task_id is not None, '--task is required for policy version 2')
     plan, _ = load(plan_path)
     forbidden = evidence.find_acceptance_keys(plan)
-    require(forbidden is None, f'SELF_ACCEPTANCE_FORBIDDEN: {forbidden.message if forbidden else ""}')
+    if forbidden is not None:
+        selected_playbook = None
+        if isinstance(plan, dict) and isinstance(plan.get('tasks'), list):
+            for entry in plan['tasks']:
+                if isinstance(entry, dict) and entry.get('id') == task_id and \
+                        isinstance(entry.get('playbook'), str):
+                    selected_playbook = catalog.get(entry['playbook'])
+        manual = [r for r, v in requirements.items() if v['method'] == 'manual']
+        return _write_blocked_report(root, output, profile, base, policy_hash,
+                                     Finding(forbidden.code, forbidden.message, forbidden.where),
+                                     task_id=task_id, playbook=selected_playbook,
+                                     manual=manual, checks=checks)
     workplan.validate(plan)
     task = workplan.task_by_id(plan, task_id)
     require('playbook' in task, f'{task_id}: task must declare a playbook')
@@ -124,8 +172,12 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         path = Path(evidence_path)
         data, raw_hash = load(path)
         supplied.append((path, data, raw_hash))
-    excludes = sorted({path.resolve().relative_to(root).as_posix() for path, _, _ in supplied
-                       if path.resolve().is_relative_to(root)})
+    exclude_set = set()
+    for path, _, _ in supplied:
+        relative = repo_relative(path, root)
+        if relative is not None:
+            exclude_set.add(relative)
+    excludes = sorted(exclude_set)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     directory = output.stat()
     log_stats = {}
@@ -134,8 +186,9 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     report = {'version': REPORT_VERSION, 'scope': 'machine-checks-only', 'profile': profile, 'sha': target,
               'base': base, 'code_sha256': code_sha256, 'policy_sha256': policy_hash,
               'runner_sha256': runner_sha256, 'playbook': {'id': playbook.id, 'sha256': playbook.sha256},
-              'task': task_id, 'started_at': utc(), 'status': 'BLOCKED', 'reason': None, 'findings': [],
-              'checks': [], 'manual_requirements': [r for r, v in requirements.items() if v['method'] == 'manual'],
+              'task': task_id, 'excluded_paths': excludes, 'started_at': utc(), 'status': 'BLOCKED',
+              'reason': None, 'findings': [], 'checks': [],
+              'manual_requirements': [r for r, v in requirements.items() if v['method'] == 'manual'],
               'protected_changes': [], 'integration_authorized': False, 'evidence_sha256': None}
     selected = [c for c in checks.values() if profile == 'full' or c['tier'] == 'fast']
     records = []
@@ -166,8 +219,33 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             continue
         supplied_valid.append((path, data, raw_hash, 'measurement' if kind == 'measurement' else 'run'))
 
+    playbook_file = policy_path.parent / 'playbooks' / f'{playbook.id}.json'
+
+    def inputs_unchanged():
+        try:
+            if sha256_bytes(read_config(policy_path)) != policy_hash:
+                return False
+            if runner_digest(TOOLS_DIR, RUNTIME_MODULES) != runner_sha256:
+                return False
+            if sha256_bytes(read_config(playbook_file)) != playbook.sha256:
+                return False
+            for path, _, raw_hash in supplied:
+                if sha256_bytes(read_config(path)) != raw_hash:
+                    return False
+            for cid, bench in benches.items():
+                current = measure.load_bench(policy_path, checks[cid]['measure'])
+                if current.sha256 != bench.sha256 or current.clean_sha256 != bench.clean_sha256:
+                    return False
+                if {m.id: m.sha256 for m in current.mutants} != {m.id: m.sha256 for m in bench.mutants}:
+                    return False
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            return False
+        return True
+
     def valid_ancestor(artifact):
         sha = artifact.get('sha')
+        if not isinstance(sha, str):
+            return False
         if sha == target or artifact.get('base') != base or artifact.get('task') != task_id:
             return False
         if artifact.get('playbook') != {'id': playbook.id, 'sha256': playbook.sha256}:
@@ -181,7 +259,8 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
                 return False
             git(root, 'merge-base', '--is-ancestor', sha, target)
             git(root, 'merge-base', '--is-ancestor', base, sha)
-            return git_tree_digest(root, sha, excludes) == hashes.get('code_sha256')
+            ancestor_excludes = artifact.get('excluded_paths', [])
+            return git_tree_digest(root, sha, ancestor_excludes) == hashes.get('code_sha256')
         except (subprocess.SubprocessError, ValueError):
             return False
 
@@ -216,8 +295,7 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
                     report['checks'].append(result)
                     for rid in item['requirements']:
                         records.append(evidence.build_record(rid, item, result, hashes))
-                    if (hashlib.sha256(read_config(policy_path)).hexdigest() != policy_hash or
-                            runner_digest(TOOLS_DIR, RUNTIME_MODULES) != runner_sha256):
+                    if not inputs_unchanged():
                         report['reason'] = 'VERIFICATION_INPUT_CHANGED'
                         break
                     if head(root) != target or not clean(root):
@@ -273,10 +351,11 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         statuses = {c['status'] for c in report['checks']}
         if 'FAIL' in statuses:
             report['status'] = 'FAIL'
-        elif 'BLOCKED' in statuses:
-            report['status'] = 'BLOCKED'
             if gate_findings:
                 report['reason'] = gate_findings[0].code
+        elif 'BLOCKED' in statuses:
+            report['status'] = 'BLOCKED'
+            report['reason'] = gate_findings[0].code if gate_findings else 'CHECK_BLOCKED'
         elif gate_findings:
             report['status'] = 'BLOCKED'
             report['reason'] = gate_findings[0].code
@@ -288,7 +367,7 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         document = evidence.build_run_evidence(task_id, playbook, base, target,
                                                {'code_sha256': code_sha256, 'policy_sha256': policy_hash,
                                                 'runner_sha256': runner_sha256},
-                                               records, measurement_refs)
+                                               records, measurement_refs, excluded_paths=excludes)
         with (output / 'evidence.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
             json.dump(document, f, ensure_ascii=False, indent=2)
             f.write('\n')
@@ -337,7 +416,7 @@ def run_replay(root, policy_path, evidence_path, output):
                                   policy=policy, policy_hash=policy_hash, catalog=catalog, target=target)
 
 
-def review(report_path, decision_path, output):
+def review(report_path, decision_path, output, root=None):
     report, report_sha256 = load(report_path)
     decision, _ = load(decision_path)
     findings = evidence.validate_review_decision(report, report_sha256, decision)
@@ -345,11 +424,17 @@ def review(report_path, decision_path, output):
         raise ValueError('REVIEW_BLOCKED: ' + '; '.join(f'{item.code}: {item.message}' for item in findings))
     record = evidence.build_review_record(report, report_sha256, decision)
     output = Path(output)
-    require(not output.is_symlink(), '--out must not be a symbolic link')
+    if root is not None:
+        root, output = validate_review_output(Path(root), output)
+    else:
+        require(not output.is_symlink(), '--out must not be a symbolic link')
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    directory = output.stat()
+    check_output_dir(output, directory)
     with (output / 'review.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
         json.dump(record, f, ensure_ascii=False, indent=2)
         f.write('\n')
+    check_output_dir(output, directory)
     return record
 
 
@@ -405,7 +490,7 @@ def main():
                   f"records={len(result['records'])}", args.out / 'report.json')
             return 0 if result['status'] == 'PASS' else 2
         if args.command == 'review':
-            record = review(args.report, args.decision, args.out)
+            record = review(args.report, args.decision, args.out, args.root)
             print('REVIEW', record['decision'], record['reviewer'], args.out / 'review.json')
             return 0
         result = run(args.root, policy, args.profile, args.base, args.out,
@@ -420,7 +505,8 @@ def main():
         print(result['status'], result['profile'], result['reason'] or '',
               f"NOT_RUN={skipped} manual={len(result['manual_requirements'])}", args.out / 'report.json')
         return {'PASS': 0, 'FAIL': 1, 'BLOCKED': 2}[result['status']]
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError,
+            TypeError, KeyError, RecursionError) as exc:
         print('BLOCKED:', exc, file=sys.stderr)
         return 2
 

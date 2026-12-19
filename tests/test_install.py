@@ -52,6 +52,23 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(run.returncode, 2)
         self.assertIn(b'State: draft', run.stdout)
 
+    def test_example_policy_validates_after_copy(self):
+        install.install(self.root)
+        policy = self.root / '.agents/verification.json'
+        example = self.root / '.agents/examples/verification.example.json'
+        policy.write_bytes(example.read_bytes())
+        run = subprocess.run([sys.executable, '-B', '.agents/tools/verify.py', 'validate'],
+                             cwd=self.root, capture_output=True)
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertIn(b'State: draft', run.stdout)
+        data = json.loads(policy.read_bytes())
+        data['state'] = 'configured'
+        policy.write_text(json.dumps(data))
+        run = subprocess.run([sys.executable, '-B', '.agents/tools/verify.py', 'validate'],
+                             cwd=self.root, capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(b'State: configured', run.stdout)
+
     def test_agent_install_protocol_is_distribution_only(self):
         self.assertIn('INSTALL.md', install.DISTRIBUTION)
         self.assertTrue((install.ROOT / 'INSTALL.md').is_file())

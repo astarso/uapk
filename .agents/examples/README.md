@@ -10,5 +10,6 @@ All data is fictional. Keep project decisions in a separate registry.
 
 ## Configuration
 
-- The [verification policy](verification.example.json) is a `draft`. Supply your own requirements, paths, and commands.
-- In the [parallel task plan](workplan.example.json), replace the zero SHA with the base commit ID. The script checks the SHA format without looking up the commit in Git.
+- The [verification policy](verification.example.json) is a `draft`. Copy it to `.agents/verification.json` before validating, because playbooks and measure benches are resolved relative to the policy file's directory. Supply your own requirements, paths, and commands.
+- The [measure bench](measure-bench/unit.json) shows the required bench schema: `version`, `target`, optional `clean`, and a nonempty `mutants` list of objects with `id`, `class`, and `file`. Mutant and clean files are relative to the bench file and confined to the policy directory.
+- In the [parallel task plan](workplan.example.json), replace the zero SHA with the base commit ID. The script checks the SHA format without looking up the commit in Git. Verified tasks need a `playbook`; the example uses `feature` and `refactoring`.

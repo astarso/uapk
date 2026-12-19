@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "target": "src/example.py",
+  "clean": "clean/example.py",
+  "mutants": [
+    {"id": "m1", "class": "boundary", "file": "mutants/m1_example.py"}
+  ]
+}

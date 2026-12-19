@@ -1,12 +1,35 @@
 #!/usr/bin/env python3
 """Evidence, measurement, and review artifact schemas and drift checks."""
-from kit_common import Finding, HEX64, SHA, identifier, keys, nonempty
+import math
+
+from kit_common import Finding, HEX64, SHA, identifier, keys, literal_path, nonempty
 
 EVIDENCE_VERSION = 1
 MEASUREMENT_VERSION = 1
 REVIEW_VERSION = 1
 FORBIDDEN_KEYS = frozenset({'acceptance', 'accepted'})
 HASH_KEYS = ('sha', 'base', 'code_sha256', 'policy_sha256', 'runner_sha256', 'playbook_sha256')
+REPORT_KEYS = ('version scope profile sha base code_sha256 policy_sha256 runner_sha256 playbook task '
+               'excluded_paths started_at status reason findings checks manual_requirements '
+               'protected_changes integration_authorized evidence_sha256 finished_at')
+EVIDENCE_KINDS_ALLOWED = frozenset({'regression', 'acceptance', 'behavior_pin', 'equivalence', 'general'})
+MEASUREMENT_BLOCKED_REASONS = frozenset({
+    'CLEAN_FAILED', 'INVALID_MUTANT', 'EVIDENCE_INTEGRITY_FAILURE',
+    'WORKTREE_CHANGED', 'VERIFICATION_INPUT_CHANGED',
+})
+
+
+def _is_int(value):
+    return type(value) is int
+
+
+def _is_number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _valid_hash(value, length=64):
+    return isinstance(value, str) and len(value) == length and \
+        (HEX64.fullmatch(value) if length == 64 else SHA.fullmatch(value)) is not None
 
 
 def find_acceptance_keys(value, path='$'):
@@ -55,7 +78,7 @@ def build_record(requirement, check, result, hashes):
     }
 
 
-def build_run_evidence(task, playbook, base, sha, hashes, records, measurements):
+def build_run_evidence(task, playbook, base, sha, hashes, records, measurements, excluded_paths=()):
     return {
         'version': EVIDENCE_VERSION,
         'kind': 'run-evidence',
@@ -66,6 +89,7 @@ def build_run_evidence(task, playbook, base, sha, hashes, records, measurements)
         'hashes': {key: hashes[key] for key in ('code_sha256', 'policy_sha256', 'runner_sha256')},
         'records': list(records),
         'measurements': list(measurements),
+        'excluded_paths': list(excluded_paths),
     }
 
 
@@ -73,42 +97,85 @@ def _valid_observation(value):
     if not isinstance(value, dict) or set(value) != {'argv', 'cwd', 'status', 'exit_code',
                                                       'duration_seconds', 'log', 'log_sha256'}:
         return False
-    return (isinstance(value['argv'], list) and all(nonempty(x) for x in value['argv']) and
-            nonempty(value['cwd']) and value['status'] in ('PASS', 'FAIL', 'BLOCKED') and
-            (value['exit_code'] is None or type(value['exit_code']) is int) and
-            type(value['duration_seconds']) in (int, float) and value['duration_seconds'] >= 0 and
-            nonempty(value['log']) and isinstance(value['log_sha256'], str) and
-            HEX64.fullmatch(value['log_sha256']) is not None)
+    status = value['status']
+    exit_code = value['exit_code']
+    if status not in ('PASS', 'FAIL', 'BLOCKED'):
+        return False
+    if status == 'PASS':
+        if not (_is_int(exit_code) and exit_code == 0):
+            return False
+    elif status == 'FAIL':
+        if not (_is_int(exit_code) and exit_code != 0):
+            return False
+    elif exit_code is not None:
+        return False
+    return (isinstance(value['argv'], list) and bool(value['argv']) and all(nonempty(x) for x in value['argv']) and
+            nonempty(value['cwd']) and _is_number(value['duration_seconds']) and
+            value['duration_seconds'] >= 0 and nonempty(value['log']) and
+            _valid_hash(value['log_sha256']))
 
 
 def _valid_defeater(value, check_id, status, exit_code):
     return (isinstance(value, dict) and set(value) == {'kind', 'check', 'expected_status', 'expected_exit_code'} and
             value['kind'] == 'replay_differs' and value['check'] == check_id and
-            value['expected_status'] == status and value['expected_exit_code'] == exit_code)
+            value['expected_status'] == status and
+            type(value['expected_exit_code']) in (int, type(None)) and
+            value['expected_exit_code'] == exit_code)
+
+
+def _valid_measurement_ref(value):
+    if not isinstance(value, dict) or set(value) != {'check', 'artifact_sha256', 'status',
+                                                      'min_kill_rate', 'kill_rate'}:
+        return False
+    rate = value['min_kill_rate']
+    kill_rate = value['kill_rate']
+    return (identifier(value['check']) and _valid_hash(value['artifact_sha256']) and
+            value['status'] in ('PASS', 'FAIL', 'BLOCKED') and
+            _is_number(rate) and 0 < rate <= 1 and
+            (kill_rate is None or (_is_number(kill_rate) and 0 <= kill_rate <= 1)))
 
 
 def validate_run_evidence(data):
     findings = []
     if not isinstance(data, dict):
         return [Finding('EVIDENCE_INVALID', 'Evidence must be a JSON object')]
-    if data.get('version') != EVIDENCE_VERSION or data.get('kind') != 'run-evidence':
+    expected = {'version', 'kind', 'task', 'playbook', 'base', 'sha', 'hashes', 'records',
+                'measurements', 'excluded_paths'}
+    if set(data) != expected:
+        return [Finding('EVIDENCE_INVALID', 'Evidence: unexpected set of fields')]
+    if not (_is_int(data['version']) and data['version'] == EVIDENCE_VERSION) or data['kind'] != 'run-evidence':
         findings.append(Finding('EVIDENCE_INVALID', 'Unsupported evidence version or kind'))
-    if not identifier(data.get('task')):
+    if not identifier(data['task']):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence task'))
-    playbook = data.get('playbook')
+    playbook = data['playbook']
     if not (isinstance(playbook, dict) and set(playbook) == {'id', 'sha256'} and identifier(playbook['id'])
-            and isinstance(playbook['sha256'], str) and HEX64.fullmatch(playbook['sha256'])):
+            and _valid_hash(playbook['sha256'])):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence playbook binding'))
     for field in ('base', 'sha'):
-        if not (isinstance(data.get(field), str) and SHA.fullmatch(data[field])):
+        if not _valid_hash(data[field], 40):
             findings.append(Finding('EVIDENCE_INVALID', f'Invalid evidence {field}'))
-    hashes = data.get('hashes')
+    hashes = data['hashes']
     if not (isinstance(hashes, dict) and set(hashes) == {'code_sha256', 'policy_sha256', 'runner_sha256'}
-            and all(isinstance(v, str) and HEX64.fullmatch(v) for v in hashes.values())):
+            and all(_valid_hash(hashes.get(key)) for key in ('code_sha256', 'policy_sha256', 'runner_sha256'))):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence hashes'))
-    records = data.get('records')
-    if not isinstance(records, list):
-        return findings + [Finding('EVIDENCE_INVALID', 'Evidence records must be a list')]
+    excluded = data['excluded_paths']
+    if not (isinstance(excluded, list) and all(isinstance(x, str) and literal_path(x) for x in excluded)
+            and len(set(excluded)) == len(excluded)):
+        findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence excluded_paths'))
+    measurements = data['measurements']
+    if not isinstance(measurements, list):
+        findings.append(Finding('EVIDENCE_INVALID', 'Evidence measurements must be a list'))
+    else:
+        for index, item in enumerate(measurements):
+            if not _valid_measurement_ref(item):
+                findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence measurement reference',
+                                        {'measurement': index}))
+    records = data['records']
+    if not isinstance(records, list) or not records:
+        return findings + [Finding('EVIDENCE_INVALID', 'Evidence records must be a nonempty list')]
+    required = {'requirement', 'check', 'evidence_kind', 'status', 'exit_code', 'reason',
+                'observation', 'defeater', 'hashes'}
+    seen = set()
     for index, record in enumerate(records):
         where = {'record': index}
         if not isinstance(record, dict):
@@ -118,37 +185,57 @@ def validate_run_evidence(data):
             findings.append(Finding('MISSING_OBSERVATION', 'Evidence record is missing observation', where))
         if 'defeater' not in record:
             findings.append(Finding('MISSING_DEFEATER', 'Evidence record is missing defeater', where))
-        required = {'requirement', 'check', 'evidence_kind', 'status', 'exit_code', 'reason',
-                    'observation', 'defeater', 'hashes'}
         if not required <= set(record):
             findings.append(Finding('EVIDENCE_INVALID', 'Evidence record has missing fields', where))
             continue
+        if set(record) != required:
+            findings.append(Finding('EVIDENCE_INVALID', 'Evidence record has unexpected fields', where))
+            continue
         if not (identifier(record['requirement']) and identifier(record['check'])
-                and identifier(record['evidence_kind'])):
+                and isinstance(record['evidence_kind'], str)
+                and record['evidence_kind'] in EVIDENCE_KINDS_ALLOWED):
             findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence record identifiers', where))
         if record['status'] not in ('PASS', 'FAIL', 'BLOCKED'):
             findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence record status', where))
-        if 'observation' in record and not _valid_observation(record['observation']):
-            findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence observation', where))
+        if not (record['exit_code'] is None or _is_int(record['exit_code'])):
+            findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence record exit_code', where))
+        reason = record['reason']
+        if not (reason is None or nonempty(reason)):
+            findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence record reason', where))
+        if record['status'] == 'BLOCKED' and not nonempty(reason):
+            findings.append(Finding('EVIDENCE_INVALID', 'BLOCKED record requires a reason', where))
+        if record['status'] == 'PASS' and reason is not None:
+            findings.append(Finding('EVIDENCE_INVALID', 'PASS record must not have a reason', where))
+        if 'observation' in record:
+            observation = record['observation']
+            if not _valid_observation(observation):
+                findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence observation', where))
+            elif (observation['status'] != record['status'] or
+                  observation['exit_code'] != record['exit_code']):
+                findings.append(Finding('EVIDENCE_INVALID',
+                                        'Evidence observation contradicts record status or exit code', where))
         if 'defeater' in record and not _valid_defeater(record['defeater'], record['check'],
                                                         record['status'], record['exit_code']):
             findings.append(Finding('EVIDENCE_INVALID', 'Invalid structural defeater', where))
         record_hashes = record['hashes']
         if not (isinstance(record_hashes, dict) and set(record_hashes) == set(HASH_KEYS)
-                and all(isinstance(v, str) and (HEX64.fullmatch(v) or SHA.fullmatch(v))
-                        for v in record_hashes.values())):
+                and all(_valid_hash(record_hashes.get(key), 40 if key in ('sha', 'base') else 64)
+                        for key in HASH_KEYS)):
             findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence record hashes', where))
-            continue
-        if isinstance(data.get('sha'), str) and isinstance(data.get('base'), str) and isinstance(hashes, dict):
-            expected = {'sha': data['sha'], 'base': data['base'],
-                        'code_sha256': hashes.get('code_sha256'), 'policy_sha256': hashes.get('policy_sha256'),
-                        'runner_sha256': hashes.get('runner_sha256'),
-                        'playbook_sha256': playbook.get('sha256') if isinstance(playbook, dict) else None}
-            if any(record_hashes[key] != value for key, value in expected.items()):
+        elif isinstance(data['sha'], str) and isinstance(data['base'], str) and isinstance(hashes, dict):
+            expected_hashes = {'sha': data['sha'], 'base': data['base'],
+                               'code_sha256': hashes.get('code_sha256'),
+                               'policy_sha256': hashes.get('policy_sha256'),
+                               'runner_sha256': hashes.get('runner_sha256'),
+                               'playbook_sha256': playbook.get('sha256') if isinstance(playbook, dict) else None}
+            if any(record_hashes[key] != value for key, value in expected_hashes.items()):
                 findings.append(Finding('EVIDENCE_INVALID',
                                         'Evidence record hashes do not match the artifact subject', where))
-    if not isinstance(data.get('measurements'), list):
-        findings.append(Finding('EVIDENCE_INVALID', 'Evidence measurements must be a list'))
+        if identifier(record['requirement']) and identifier(record['check']):
+            pair = (record['requirement'], record['check'])
+            if pair in seen:
+                findings.append(Finding('EVIDENCE_INVALID', 'Duplicate evidence record', where))
+            seen.add(pair)
     return findings
 
 
@@ -160,19 +247,33 @@ def drift_findings(artifact, policy, current_hashes, ancestor_predicate=None):
     findings = []
     requirements = {item['id']: item for item in policy['requirements']}
     checks = {item['id']: item for item in policy['checks']}
-    for index, record in enumerate(artifact.get('records', [])):
+    records = artifact.get('records', []) if isinstance(artifact, dict) else []
+    record_findings = []
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            continue
         where = {'record': index, 'requirement': record.get('requirement'), 'check': record.get('check')}
         rid, cid = record.get('requirement'), record.get('check')
-        check = checks.get(cid)
-        if rid not in requirements or check is None or rid not in check['requirements']:
-            findings.append(Finding('ORPHANED_EVIDENCE',
-                                    'Evidence record references an unknown or unlinked requirement or check', where))
+        check = checks.get(cid) if isinstance(cid, str) else None
+        if not isinstance(rid, str) or rid not in requirements or check is None or \
+                rid not in check['requirements']:
+            record_findings.append(Finding(
+                'ORPHANED_EVIDENCE',
+                'Evidence record references an unknown or unlinked requirement or check', where))
             continue
         if record.get('evidence_kind') != check['evidence_kind']:
-            findings.append(Finding('EVIDENCE_INVALID',
-                                    'Evidence record kind does not match the policy check kind', where))
+            record_findings.append(Finding('EVIDENCE_INVALID',
+                                           'Evidence record kind does not match the policy check kind', where))
+        observation = record.get('observation', {})
+        if isinstance(observation, dict):
+            if (observation.get('argv') != check.get('argv') or
+                    observation.get('cwd') != check.get('cwd') or
+                    observation.get('log') != f"{check['id']}.log"):
+                record_findings.append(Finding(
+                    'EVIDENCE_INVALID',
+                    'Evidence observation does not match the policy check configuration', where))
     if ancestor_predicate is not None and ancestor_predicate(artifact):
-        return findings
+        return record_findings
     mismatched = []
     if artifact.get('sha') != current_hashes.get('sha'):
         mismatched.append('sha')
@@ -193,6 +294,7 @@ def drift_findings(artifact, policy, current_hashes, ancestor_predicate=None):
         findings.append(Finding('STALE_EVIDENCE',
                                 'Evidence does not match the current verification subject: ' + ', '.join(mismatched),
                                 {'mismatched': mismatched, 'artifact_sha': artifact.get('sha')}))
+    findings.extend(record_findings)
     return findings
 
 
@@ -217,108 +319,173 @@ def _valid_result_observation(value, with_identity):
         return False
     if with_identity and not (identifier(value['id']) and identifier(value['class'])):
         return False
-    allowed = ('KILLED', 'SURVIVED', 'INVALID') if with_identity else ('PASS', 'FAIL', 'BLOCKED')
-    return (value['status'] in allowed and
-            (value['exit_code'] is None or type(value['exit_code']) is int) and
-            (value['reason'] is None or nonempty(value['reason'])) and
-            nonempty(value['log']) and isinstance(value['log_sha256'], str) and
-            HEX64.fullmatch(value['log_sha256']) is not None)
+    status = value['status']
+    exit_code = value['exit_code']
+    reason = value['reason']
+    if not (reason is None or nonempty(reason)):
+        return False
+    if type(exit_code) not in (int, type(None)):
+        return False
+    if with_identity:
+        if status == 'KILLED':
+            if not (_is_int(exit_code) and exit_code != 0):
+                return False
+        elif status == 'SURVIVED':
+            if not (_is_int(exit_code) and exit_code == 0 and reason is None):
+                return False
+        elif status == 'INVALID':
+            if not (exit_code is None and nonempty(reason)):
+                return False
+        else:
+            return False
+    else:
+        if status == 'PASS':
+            if not (_is_int(exit_code) and exit_code == 0 and reason is None):
+                return False
+        elif status == 'FAIL':
+            if not (_is_int(exit_code) and exit_code != 0):
+                return False
+        elif status == 'BLOCKED':
+            if not (exit_code is None and nonempty(reason)):
+                return False
+        else:
+            return False
+    return nonempty(value['log']) and _valid_hash(value['log_sha256'])
 
 
 def validate_measurement(data):
     findings = []
     if not isinstance(data, dict):
         return [Finding('EVIDENCE_INVALID', 'Measurement must be a JSON object')]
-    if data.get('version') != MEASUREMENT_VERSION or data.get('kind') != 'measurement':
-        findings.append(Finding('EVIDENCE_INVALID', 'Unsupported measurement version or kind'))
+    expected = {'version', 'kind', 'check', 'sha', 'hashes', 'observation', 'defeater',
+                'min_kill_rate', 'status', 'reason'}
     if 'observation' not in data:
         findings.append(Finding('MISSING_OBSERVATION', 'Measurement is missing observation'))
     if 'defeater' not in data:
         findings.append(Finding('MISSING_DEFEATER', 'Measurement is missing defeater'))
-    if not identifier(data.get('check')):
+    if set(data) != expected:
+        return findings + [Finding('EVIDENCE_INVALID', 'Measurement: unexpected set of fields')]
+    if not (_is_int(data['version']) and data['version'] == MEASUREMENT_VERSION) or data['kind'] != 'measurement':
+        findings.append(Finding('EVIDENCE_INVALID', 'Unsupported measurement version or kind'))
+    if not identifier(data['check']):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement check'))
-    if not (isinstance(data.get('sha'), str) and SHA.fullmatch(data['sha'])):
+    if not _valid_hash(data['sha'], 40):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement sha'))
-    rate = data.get('min_kill_rate')
-    if not (type(rate) in (int, float) and 0 < rate <= 1):
+    rate = data['min_kill_rate']
+    rate_ok = _is_number(rate) and 0 < rate <= 1
+    if not rate_ok:
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement min_kill_rate'))
-    hashes = data.get('hashes')
+    hashes = data['hashes']
     valid_hashes = (isinstance(hashes, dict)
                     and set(hashes) == {'code_sha256', 'policy_sha256', 'runner_sha256',
-                                        'bench_sha256', 'mutants'}
-                    and all(isinstance(hashes.get(key), str) and HEX64.fullmatch(hashes[key])
+                                        'bench_sha256', 'clean_sha256', 'mutants'}
+                    and all(_valid_hash(hashes.get(key))
                             for key in ('code_sha256', 'policy_sha256', 'runner_sha256', 'bench_sha256'))
+                    and (hashes.get('clean_sha256') is None or _valid_hash(hashes.get('clean_sha256')))
                     and isinstance(hashes.get('mutants'), dict) and bool(hashes['mutants'])
-                    and all(identifier(mid) and isinstance(mh, str) and HEX64.fullmatch(mh)
-                            for mid, mh in hashes['mutants'].items()))
+                    and all(identifier(mid) and _valid_hash(mh) for mid, mh in hashes['mutants'].items()))
     if not valid_hashes:
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement hashes'))
-    observation = data.get('observation')
+    status = data['status']
+    reason = data['reason']
+    coverage_required = status in ('PASS', 'FAIL') or (status == 'BLOCKED' and reason == 'INVALID_MUTANT')
+
+    observation = data['observation']
+    clean_valid = results_valid = counts_valid = kill_rate_valid = observation_valid = False
+    clean = None
+    results = []
     kill_rate = None
-    if 'observation' in data:
-        if not isinstance(observation, dict) or set(observation) != {'clean', 'results', 'counts', 'kill_rate'}:
-            findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement observation'))
+    counts = {'killed': 0, 'survived': 0, 'invalid': 0}
+    if not isinstance(observation, dict) or set(observation) != {'clean', 'results', 'counts', 'kill_rate'}:
+        findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement observation'))
+    else:
+        observation_valid = True
+        clean = observation['clean']
+        clean_valid = _valid_result_observation(clean, False)
+        if not clean_valid:
+            findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement clean result'))
+        raw_results = observation['results']
+        results_valid = isinstance(raw_results, list) and all(
+            _valid_result_observation(item, True) for item in raw_results)
+        if not results_valid:
+            findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement mutant results'))
         else:
-            kill_rate = observation['kill_rate']
-            if not _valid_result_observation(observation['clean'], False):
-                findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement clean result'))
-            results = observation['results']
-            if not isinstance(results, list) or not all(_valid_result_observation(item, True) for item in results):
-                findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement mutant results'))
-            else:
-                ids = [item['id'] for item in results]
-                if len(set(ids)) != len(ids):
-                    findings.append(Finding('EVIDENCE_INVALID', 'Duplicate measurement mutant result'))
-                if valid_hashes:
-                    if set(ids) != set(hashes['mutants']) and observation['clean']['status'] == 'PASS':
-                        findings.append(Finding('EVIDENCE_INVALID', 'Measurement results do not cover all mutants'))
-                    if any(mid not in hashes['mutants'] for mid in ids):
-                        findings.append(Finding('EVIDENCE_INVALID', 'Unknown mutant in measurement results'))
-                counts = observation['counts']
-                if not (isinstance(counts, dict) and set(counts) == {'killed', 'survived', 'invalid'}
-                        and all(type(v) is int and v >= 0 for v in counts.values())):
-                    findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement counts'))
-                else:
-                    actual = {'killed': sum(x['status'] == 'KILLED' for x in results),
-                              'survived': sum(x['status'] == 'SURVIVED' for x in results),
-                              'invalid': sum(x['status'] == 'INVALID' for x in results)}
-                    if actual != counts:
-                        findings.append(Finding('EVIDENCE_INVALID', 'Measurement counts do not match results'))
-                    if results:
-                        expected_rate = actual['killed'] / len(results)
-                        if not (type(kill_rate) in (int, float) and abs(kill_rate - expected_rate) <= 1e-9):
-                            findings.append(Finding('EVIDENCE_INVALID', 'Measurement kill_rate does not match results'))
-                    elif kill_rate is not None:
-                        findings.append(Finding('EVIDENCE_INVALID', 'Measurement kill_rate must be null without results'))
-            if not (kill_rate is None or (type(kill_rate) in (int, float) and 0 <= kill_rate <= 1)):
-                findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement kill_rate'))
-            if isinstance(observation['clean'], dict) and isinstance(observation['results'], list) and \
-                    observation['clean'].get('status') != 'PASS' and observation['results']:
-                findings.append(Finding('EVIDENCE_INVALID', 'Failed clean run must not have mutant results'))
-    defeater = data.get('defeater')
-    if 'defeater' in data and not (
-            isinstance(defeater, dict)
-            and set(defeater) == {'kind', 'check', 'expected_kill_rate'}
+            results = raw_results
+            ids = [item['id'] for item in results]
+            if len(set(ids)) != len(ids):
+                findings.append(Finding('EVIDENCE_INVALID', 'Duplicate measurement mutant result'))
+                results_valid = False
+            if valid_hashes and clean_valid and clean.get('status') == 'PASS' and \
+                    coverage_required and set(ids) != set(hashes['mutants']):
+                findings.append(Finding('EVIDENCE_INVALID', 'Measurement results do not cover all mutants'))
+                results_valid = False
+            if valid_hashes and any(mid not in hashes['mutants'] for mid in ids):
+                findings.append(Finding('EVIDENCE_INVALID', 'Unknown mutant in measurement results'))
+                results_valid = False
+        raw_counts = observation['counts']
+        counts_valid = (isinstance(raw_counts, dict) and set(raw_counts) == {'killed', 'survived', 'invalid'}
+                        and all(_is_int(v) and v >= 0 for v in raw_counts.values()))
+        if not counts_valid:
+            findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement counts'))
+        else:
+            counts = raw_counts
+        kill_rate = observation['kill_rate']
+        kill_rate_valid = kill_rate is None or (_is_number(kill_rate) and 0 <= kill_rate <= 1)
+        if not kill_rate_valid:
+            findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement kill_rate'))
+        if clean_valid and results_valid and clean.get('status') != 'PASS' and results:
+            findings.append(Finding('EVIDENCE_INVALID', 'Failed clean run must not have mutant results'))
+        if results_valid and counts_valid:
+            actual = {'killed': sum(x['status'] == 'KILLED' for x in results),
+                      'survived': sum(x['status'] == 'SURVIVED' for x in results),
+                      'invalid': sum(x['status'] == 'INVALID' for x in results)}
+            if actual != counts:
+                findings.append(Finding('EVIDENCE_INVALID', 'Measurement counts do not match results'))
+                counts_valid = False
+            elif results:
+                expected_rate = actual['killed'] / len(results)
+                if not (_is_number(kill_rate) and abs(kill_rate - expected_rate) <= 1e-9):
+                    findings.append(Finding('EVIDENCE_INVALID', 'Measurement kill_rate does not match results'))
+                    kill_rate_valid = False
+            elif kill_rate is not None:
+                findings.append(Finding('EVIDENCE_INVALID', 'Measurement kill_rate must be null without results'))
+                kill_rate_valid = False
+
+    defeater = data['defeater']
+    if not (isinstance(defeater, dict) and set(defeater) == {'kind', 'check', 'expected_kill_rate'}
             and defeater.get('kind') == 'measurement_replay_differs'
-            and defeater.get('check') == data.get('check')
+            and defeater.get('check') == data['check']
             and defeater.get('expected_kill_rate') == kill_rate):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement defeater'))
-    status = data.get('status')
-    reason = data.get('reason')
+
     if status not in ('PASS', 'FAIL', 'BLOCKED'):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement status'))
     if not (reason is None or nonempty(reason)):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement reason'))
-    if status == 'PASS' and isinstance(observation, dict) and isinstance(observation.get('clean'), dict):
-        counts = observation.get('counts')
-        if (observation['clean'].get('status') != 'PASS' or not isinstance(counts, dict)
-                or counts.get('invalid') != 0 or kill_rate is None or not (0 < rate <= 1)
-                or kill_rate + 1e-12 < rate or reason is not None):
+    base_ok = observation_valid and clean_valid and results_valid and counts_valid and kill_rate_valid
+    if status == 'PASS':
+        if not (base_ok and clean['status'] == 'PASS' and counts['invalid'] == 0 and
+                results and kill_rate is not None and rate_ok and kill_rate + 1e-12 >= rate and
+                reason is None):
             findings.append(Finding('EVIDENCE_INVALID', 'PASS measurement is inconsistent'))
-    if status == 'FAIL' and reason != 'LOW_KILL_RATE':
-        findings.append(Finding('EVIDENCE_INVALID', 'FAIL measurement must have reason LOW_KILL_RATE'))
-    if status == 'BLOCKED' and not nonempty(reason):
-        findings.append(Finding('EVIDENCE_INVALID', 'BLOCKED measurement requires a reason'))
+    elif status == 'FAIL':
+        if reason != 'LOW_KILL_RATE':
+            findings.append(Finding('EVIDENCE_INVALID', 'FAIL measurement must have reason LOW_KILL_RATE'))
+        if not (base_ok and clean['status'] == 'PASS' and counts['invalid'] == 0 and results and
+                kill_rate is not None and rate_ok and kill_rate + 1e-12 < rate):
+            findings.append(Finding('EVIDENCE_INVALID', 'FAIL measurement is inconsistent'))
+    elif status == 'BLOCKED':
+        if not nonempty(reason):
+            findings.append(Finding('EVIDENCE_INVALID', 'BLOCKED measurement requires a reason'))
+        elif reason not in MEASUREMENT_BLOCKED_REASONS:
+            findings.append(Finding('EVIDENCE_INVALID', 'Unknown BLOCKED measurement reason'))
+        elif reason == 'CLEAN_FAILED':
+            if not (base_ok and clean['status'] != 'PASS' and not results and
+                    counts == {'killed': 0, 'survived': 0, 'invalid': 0} and kill_rate is None):
+                findings.append(Finding('EVIDENCE_INVALID', 'CLEAN_FAILED measurement is inconsistent'))
+        elif reason == 'INVALID_MUTANT':
+            if not (base_ok and clean['status'] == 'PASS' and results and counts['invalid'] > 0):
+                findings.append(Finding('EVIDENCE_INVALID', 'INVALID_MUTANT measurement is inconsistent'))
     return findings
 
 
@@ -326,7 +493,7 @@ def measurement_drift_findings(artifact, policy, current_hashes, benches):
     findings = []
     checks = {item['id']: item for item in policy['checks']}
     check_id = artifact.get('check')
-    check = checks.get(check_id)
+    check = checks.get(check_id) if isinstance(check_id, str) else None
     if check is None or 'measure' not in check or check_id not in benches:
         return [Finding('ORPHANED_EVIDENCE',
                         'Measurement references a check without a measure configuration',
@@ -341,6 +508,8 @@ def measurement_drift_findings(artifact, policy, current_hashes, benches):
             mismatched.append(key)
     if hashes.get('bench_sha256') != bench.sha256:
         mismatched.append('bench_sha256')
+    if hashes.get('clean_sha256') != bench.clean_sha256:
+        mismatched.append('clean_sha256')
     expected_mutants = {mutant.id: mutant.sha256 for mutant in bench.mutants}
     if hashes.get('mutants') != expected_mutants:
         mismatched.append('mutants')
@@ -395,29 +564,75 @@ def validate_review_decision(report, report_sha256, decision):
             findings.append(Finding('SELF_ACCEPTANCE_FORBIDDEN', forbidden.message,
                                     {'where': label, **forbidden.where}))
     if not isinstance(report, dict):
-        findings.append(Finding('REVIEW_INVALID', 'Report must be a JSON object'))
-        return findings
-    if report.get('status') != 'PASS':
-        findings.append(Finding('REPORT_NOT_PASS',
-                                f"Report status is not PASS: {report.get('status')!r}",
-                                {'status': report.get('status')}))
-    if report.get('integration_authorized') is not False:
+        return findings + [Finding('REVIEW_INVALID', 'Report must be a JSON object')]
+    try:
+        keys(report, REPORT_KEYS, 'Report')
+    except ValueError as exc:
+        return findings + [Finding('REVIEW_INVALID', str(exc))]
+    if report['profile'] != 'full':
+        findings.append(Finding('REPORT_NOT_PASS', 'Only full profile reports can be reviewed',
+                                {'profile': report['profile']}))
+    if report['status'] != 'PASS':
+        findings.append(Finding('REPORT_NOT_PASS', f"Report status is not PASS: {report['status']!r}",
+                                {'status': report['status']}))
+    if report['version'] != 2 or type(report['version']) is not int:
+        findings.append(Finding('REVIEW_INVALID', 'Unsupported report version'))
+    if report['scope'] != 'machine-checks-only':
+        findings.append(Finding('REVIEW_INVALID', 'Unsupported report scope'))
+    if not _valid_hash(report['sha'], 40) or not _valid_hash(report['base'], 40):
+        findings.append(Finding('REVIEW_INVALID', 'Report sha/base are invalid'))
+    for field in ('code_sha256', 'policy_sha256', 'runner_sha256', 'evidence_sha256'):
+        if not _valid_hash(report[field]):
+            findings.append(Finding('REVIEW_INVALID', f'Report {field} is invalid'))
+    playbook = report['playbook']
+    if not (isinstance(playbook, dict) and set(playbook) == {'id', 'sha256'} and
+            identifier(playbook['id']) and _valid_hash(playbook['sha256'])):
+        findings.append(Finding('REVIEW_INVALID', 'Report playbook binding is invalid'))
+    if not identifier(report['task']):
+        findings.append(Finding('REVIEW_INVALID', 'Report task is invalid'))
+    excluded = report['excluded_paths']
+    if not (isinstance(excluded, list) and all(isinstance(x, str) and literal_path(x) for x in excluded)
+            and len(set(excluded)) == len(excluded)):
+        findings.append(Finding('REVIEW_INVALID', 'Report excluded_paths is invalid'))
+    if not (isinstance(report['started_at'], str) and report['started_at'] and
+            isinstance(report['finished_at'], str) and report['finished_at']):
+        findings.append(Finding('REVIEW_INVALID', 'Report timestamps are invalid'))
+    if report['reason'] is not None:
+        findings.append(Finding('REVIEW_INVALID', 'PASS report must not have a reason'))
+    if report['findings'] != []:
+        findings.append(Finding('REVIEW_INVALID', 'PASS report must not contain findings'))
+    if report['protected_changes'] != []:
+        findings.append(Finding('REVIEW_INVALID', 'PASS report must not contain protected changes'))
+    if report['integration_authorized'] is not False:
         findings.append(Finding('REVIEW_INVALID', 'Report must not pre-authorize integration'))
-    manual_list = report.get('manual_requirements')
+    manual_list = report['manual_requirements']
     if not isinstance(manual_list, list) or not all(identifier(x) for x in manual_list) or \
             len(set(manual_list)) != len(manual_list):
         findings.append(Finding('REVIEW_INVALID', 'Report has invalid manual_requirements'))
         manual_list = []
+    checks = report['checks']
+    if not isinstance(checks, list) or not checks:
+        findings.append(Finding('REVIEW_INVALID', 'Report checks must be a nonempty list'))
+    else:
+        seen = set()
+        for item in checks:
+            if not isinstance(item, dict) or not identifier(item.get('id')) or item.get('status') != 'PASS' or \
+                    item.get('exit_code') != 0 or not _valid_hash(item.get('log_sha256')) or \
+                    item.get('evidence_integrity') == 'FAIL':
+                findings.append(Finding('REVIEW_INVALID', 'Report check is not a clean PASS'))
+                break
+            if item['id'] in seen:
+                findings.append(Finding('REVIEW_INVALID', 'Duplicate report check ID'))
+                break
+            seen.add(item['id'])
     if not isinstance(decision, dict):
-        findings.append(Finding('REVIEW_INVALID', 'Reviewer decision must be a JSON object'))
-        return findings
+        return findings + [Finding('REVIEW_INVALID', 'Reviewer decision must be a JSON object')]
     try:
         keys(decision, 'version kind reviewer decision report_sha256 sha base policy_sha256 '
                        'runner_sha256 manual_requirements', 'Review decision')
     except ValueError as exc:
-        findings.append(Finding('REVIEW_INVALID', str(exc)))
-        return findings
-    if type(decision['version']) is not int or decision['version'] != REVIEW_VERSION:
+        return findings + [Finding('REVIEW_INVALID', str(exc))]
+    if not (_is_int(decision['version']) and decision['version'] == REVIEW_VERSION):
         findings.append(Finding('REVIEW_INVALID', 'Unsupported review decision version'))
     if decision['kind'] != 'review-decision':
         findings.append(Finding('REVIEW_INVALID', 'Invalid review decision kind'))
@@ -426,8 +641,8 @@ def validate_review_decision(report, report_sha256, decision):
     if decision['decision'] not in ('accepted', 'rejected'):
         findings.append(Finding('REVIEW_INVALID', 'Decision must be accepted or rejected'))
     for field in ('report_sha256', 'sha', 'base', 'policy_sha256', 'runner_sha256'):
-        if not (isinstance(decision[field], str) and
-                (HEX64.fullmatch(decision[field]) or SHA.fullmatch(decision[field]))):
+        value = decision[field]
+        if not _valid_hash(value, 40 if field in ('sha', 'base') else 64):
             findings.append(Finding('REVIEW_INVALID', f'Invalid decision field: {field}'))
     binding = []
     if decision.get('report_sha256') != report_sha256:

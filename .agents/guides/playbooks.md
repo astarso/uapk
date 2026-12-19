@@ -12,7 +12,7 @@ Choose the playbook that matches the task type before writing code and record it
 | New observable behavior | [`feature`](../playbooks/feature.json) | `acceptance` PASS on target |
 | Structure changes, behavior unchanged | [`refactoring`](../playbooks/refactoring.json) | `behavior_pin` PASS and `equivalence` PASS on target |
 
-Every workplan task in a verified change declares a playbook:
+The selected workplan task in a verified change declares a playbook (other tasks in the plan may omit it):
 
 ```json
 {
@@ -56,11 +56,11 @@ Each playbook is a JSON file named `<id>.json`:
 
 `verify.py run` writes `evidence.json` next to `report.json` in `--out`. Each record contains machine facts only:
 
-- `observation`: check arguments, cwd, status, exit code, duration, log name and log SHA-256;
+- `observation`: check arguments, cwd, status, exit code, duration, log name and log SHA-256 matching the record and policy check;
 - `defeater`: the structural replay condition (`kind: replay_differs`, check ID, expected status and exit code);
 - `hashes`: commit SHA, base SHA, `code_sha256`, `policy_sha256`, `runner_sha256`, and `playbook_sha256`.
 
-There is no free-text agent observation. Optional measurements are referenced by artifact SHA-256 in `evidence.json`. An immutable evidence file can also be passed with `--evidence PATH` (repeatable); if it lies inside the repository, its path is excluded from `code_sha256`.
+There is no free-text agent observation; `status` and `exit_code` must agree with `observation` and with status semantics (`PASS` exits 0, `FAIL` non-zero, `BLOCKED` null with a reason). Optional measurements are referenced by artifact SHA-256 in `evidence.json`. An immutable evidence file can also be passed with `--evidence PATH` (repeatable); if it lies inside the repository, its literal path is recorded in `excluded_paths` and excluded from `code_sha256`, and `replay` applies the same exclusions. Input files must be regular files without symbolic links.
 
 Policy v2 blocks acceptance (`BLOCKED`, exit code 2) when any gate finds:
 
@@ -68,12 +68,12 @@ Policy v2 blocks acceptance (`BLOCKED`, exit code 2) when any gate finds:
 - `PLAYBOOK_EVIDENCE_MISSING`: the selected playbook's required evidence rules are not satisfied;
 - `STALE_EVIDENCE`: supplied evidence or measurement hashes do not match the current subject;
 - `UNPROVED_REQUIREMENT`: a machine requirement has no fresh passing evidence in `full`;
-- `ORPHANED_EVIDENCE`: evidence references an unknown or unlinked requirement, check, or playbook input;
+- `ORPHANED_EVIDENCE`: evidence references an unknown or unlinked requirement or check, or a measurement references a check without a measure configuration;
 - `MISSING_OBSERVATION`, `MISSING_DEFEATER`, `EVIDENCE_INVALID`: malformed or incomplete evidence;
 - `SELF_ACCEPTANCE_FORBIDDEN`: agent-controlled input declares `acceptance` or `accepted`;
 - `MEASUREMENT_MISSING`, `INVALID_MEASUREMENT`, `LOW_KILL_RATE`: measure gate failures for checks with `measure` configured.
 
-`fast` remains partial: it enforces scope, schema, and drift checks that apply, but does not require full-profile coverage or measurements. `fast` never grants acceptance.
+Gate-only failures yield `BLOCKED` (exit code 2) with the first finding code as `reason`. If an executed check itself fails, the report keeps `FAIL` (exit code 1) while findings are still recorded. `fast` remains partial: it enforces scope, schema, and drift checks that apply, but skips full-profile coverage, playbook evidence rules, and measurements. `fast` never grants acceptance, and `review` rejects any report whose profile is not `full`.
 
 ## Bug-fix chain
 
@@ -90,7 +90,7 @@ python3 .agents/tools/verify.py run --profile full --base "$BASE_SHA" \
   --evidence ../failing-evidence/evidence.json --out ../final-evidence
 ```
 
-The final run checks that the failing artifact's commit is an ancestor of the target and a descendant of the base, that its code hash matches that ancestor tree, that policy/runner/playbook hashes match current values, and that the same check passes on the target. Requiring matching policy/runner/playbook hashes means a failure recorded before editing the policy, runner, or playbook is stale; rerun the failing check in that case.
+The final run checks that the failing artifact's commit is an ancestor of the target and a descendant-or-equal of the base, that its code hash matches that ancestor tree (using the artifact's `excluded_paths`), that policy/runner/playbook hashes match current values, and that the same check passes on the target. Requiring matching policy/runner/playbook hashes means a failure recorded before editing the policy, runner, or playbook is stale; rerun the failing check in that case. Trusted policy, runner, playbook, and bench files are rechecked during the run; changing them mid-run yields `BLOCKED` with `VERIFICATION_INPUT_CHANGED`.
 
 ## Measure
 
@@ -100,13 +100,26 @@ A check can be measured against planted defects by adding a measure configuratio
 "measure": {"bench": "bench/unit.json", "min_kill_rate": 0.75}
 ```
 
-The bench file lives relative to the policy directory (for example `.agents/bench/unit.json`) and references a repository `target` plus optional `clean` and `mutants` files relative to the bench file. Run measurement separately:
+The bench file lives relative to the policy directory (for example `.agents/bench/unit.json`), is confined to that directory, and has this shape:
+
+```json
+{
+  "version": 1,
+  "target": "src/example.py",
+  "clean": "clean/example.py",
+  "mutants": [
+    {"id": "m1", "class": "boundary", "file": "mutants/m1_example.py"}
+  ]
+}
+```
+
+`target` is a literal repository path; `clean` is optional; `mutants` is a nonempty list (at most 1024) of objects with unique `id`, identifier `class`, and literal `file`. Clean and mutant files are relative to the bench file, must be regular files without symlinks, and must stay inside the policy directory. A complete example is shipped in `.agents/examples/measure-bench/`. Run measurement separately:
 
 ```sh
 python3 .agents/tools/verify.py measure --check unit --out ../measure-unit
 ```
 
-The command stages tracked files in a temporary copy for the clean run and each mutant. A mutant is `KILLED` when the check exits non-zero (timeout counts as failure), `SURVIVED` when it exits zero, and `INVALID` when the check cannot run normally. Clean failure is `BLOCKED` with `CLEAN_FAILED`; any `INVALID` mutant blocks the measurement. Valid measurements pass at or above `min_kill_rate` and fail otherwise. `full` requires a fresh `PASS` measurement artifact for every check with `measure`, passed via `--evidence`. Measurements are bound to the full code tree hash, so rerun `measure` after code changes.
+The command stages tracked files in a temporary copy for the clean run and each mutant (submodule gitlinks are skipped; symlinked temp directories are resolved). A mutant is `KILLED` when the check exits non-zero (timeout counts as failure), `SURVIVED` when it exits zero, and `INVALID` when the check cannot run normally. Clean failure is `BLOCKED` with `CLEAN_FAILED`; any `INVALID` mutant blocks the measurement. Measurement rechecks HEAD, worktree, policy, runner, bench, clean, and mutant hashes around runs; changes block with `WORKTREE_CHANGED`, `VERIFICATION_INPUT_CHANGED`, or `EVIDENCE_INTEGRITY_FAILURE`. Valid measurements pass at or above `min_kill_rate` and fail otherwise. `full` requires a fresh `PASS` measurement artifact for every check with `measure`, passed via `--evidence`. Measurements are bound to the full code tree hash, bench, clean fixture, and mutant hashes, so rerun `measure` after any of them change.
 
 ## Replay and review
 
@@ -116,9 +129,9 @@ The command stages tracked files in a temporary copy for the clean run and each 
 python3 .agents/tools/verify.py replay --evidence ../final-evidence/evidence.json --out ../replay-01
 ```
 
-Mismatches, stale subject hashes, malformed evidence, missing fields, and acceptance keys block with exit code 2.
+Mismatches, stale subject hashes, non-object or malformed evidence, missing fields, contradictory observations, and acceptance keys block with exit code 2 and a report; replay also rechecks policy, runner, and playbook integrity and applies the artifact's `excluded_paths` when recomputing `code_sha256`.
 
-Only a separate reviewer records acceptance. `run` never writes `accepted` and keeps `integration_authorized: false`. The reviewer creates a decision JSON bound to a `PASS` report:
+Only a separate reviewer records acceptance. `run` never writes `accepted` and keeps `integration_authorized: false`. Review accepts only a complete `full`-profile `PASS` report (version 2, no findings or protected changes, all checks PASS with exit 0, valid `evidence_sha256`); `fast` or partial reports are rejected. The reviewer creates a decision JSON bound to the report:
 
 ```json
 {
@@ -140,4 +153,4 @@ python3 .agents/tools/verify.py review --report ../final-evidence/report.json \
   --decision ../review-decision.json --out ../review-01
 ```
 
-`accepted` requires every manual requirement in the report to be decided `accepted`; unknown or duplicate manual IDs are rejected. Local identity is procedural, not cryptographic: the command binds and validates the artifact, but cannot prove who ran it. Keep the decision file and evidence in protected storage.
+`accepted` requires every manual requirement in the report to be decided `accepted`; unknown or duplicate manual IDs are rejected. The `--out` directory must be new and outside the repository root (`--root`, defaulting to the project root). Local identity is procedural, not cryptographic: the command binds and validates the artifact, but cannot prove who ran it. Keep the decision file and evidence in protected storage.

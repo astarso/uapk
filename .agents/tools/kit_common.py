@@ -43,11 +43,20 @@ def unique_pairs(pairs):
 
 
 def read_config(path):
+    require(not path.is_symlink(), f'Expected a regular file without symbolic links: {path}')
     require(path.is_file(), f'Expected a regular file: {path}')
     with path.open('rb') as f:
         raw = f.read(MAX_JSON + 1)
     require(len(raw) <= MAX_JSON, 'JSON exceeds 4 MiB')
     return raw
+
+
+def repo_relative(path, root):
+    absolute = Path(os.path.abspath(os.fspath(path)))
+    try:
+        return absolute.relative_to(root).as_posix()
+    except ValueError:
+        return None
 
 
 def load(path):
@@ -95,7 +104,10 @@ def git(root, *args):
 
 
 def head(root):
-    return git(root, 'rev-parse', 'HEAD').decode().strip()
+    try:
+        return git(root, 'rev-parse', 'HEAD').decode().strip()
+    except subprocess.CalledProcessError as exc:
+        raise ValueError('HEAD is missing; the repository needs at least one commit') from exc
 
 
 def clean(root):
@@ -155,6 +167,10 @@ def git_tree_digest(root, commit, exclude=()):
             continue
         digest.update(path)
         digest.update(b'\0')
+        digest.update(fields[0])
+        digest.update(b'\0')
+        digest.update(fields[1])
+        digest.update(b'\0')
         digest.update(fields[2])
         digest.update(b'\n')
     return digest.hexdigest()
@@ -182,8 +198,11 @@ def validate_output(root, output):
     require(not any(k in os.environ for k in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR')),
             'Remove Git directory or index overrides from the environment')
     require(not output.is_relative_to(root), 'The evidence directory must be outside the repository')
-    require(Path(os.fsdecode(git(root, 'rev-parse', '--show-toplevel')).removesuffix('\n')).resolve() == root,
-            '--root must point to the Git repository root')
+    try:
+        top = Path(os.fsdecode(git(root, 'rev-parse', '--show-toplevel')).removesuffix('\n')).resolve()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f'--root must point to a Git repository with a commit: {root}') from exc
+    require(top == root, '--root must point to the Git repository root')
     return root, output
 
 
@@ -191,6 +210,16 @@ def prepare_output(root, output):
     root, output = validate_output(root, output)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     return output.stat()
+
+
+def validate_review_output(root, output):
+    for part in output.absolute().parents:
+        if part.name == '..':
+            require(part.parent.is_dir(), f'Missing directory before ..: {part.parent}')
+    require(not output.is_symlink(), '--out must not be a symbolic link')
+    root, output = Path(root).resolve(), output.resolve()
+    require(not output.is_relative_to(root), 'The review directory must be outside the repository')
+    return root, output
 
 
 def check_output_dir(output, directory):

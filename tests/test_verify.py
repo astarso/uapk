@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import evidence
+import playbooks
 import verify
 
 
@@ -577,12 +579,26 @@ class VerifyTests(unittest.TestCase):
     def test_self_acceptance_keys_forbidden(self):
         plan = copy.deepcopy(self.plan)
         plan['tasks'][0]['acceptance'] = 'accepted'
-        with self.assertRaisesRegex(ValueError, 'SELF_ACCEPTANCE_FORBIDDEN'):
-            self.run_checks(plan=plan)
+        self.out = self.folder / 'self-acceptance-plan'
+        r = self.run_checks(plan=plan)
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'SELF_ACCEPTANCE_FORBIDDEN')
+        self.assertEqual(r['findings'][0]['code'], 'SELF_ACCEPTANCE_FORBIDDEN')
+        saved = json.loads((self.out / 'report.json').read_text())
+        self.assertEqual(saved['reason'], 'SELF_ACCEPTANCE_FORBIDDEN')
         p = policy()
         p['acceptance'] = 'accepted'
         with self.assertRaisesRegex(ValueError, 'SELF_ACCEPTANCE_FORBIDDEN'):
             verify.validate(p)
+        self.path.write_text(json.dumps(p))
+        self.plan_path.write_text(json.dumps(self.plan))
+        self.out = self.folder / 'self-acceptance-policy'
+        r = verify.run(self.root, self.path, 'full', self.base, self.out,
+                       plan_path=self.plan_path, task_id='T-01')
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'SELF_ACCEPTANCE_FORBIDDEN')
+        self.assertTrue((self.out / 'report.json').is_file())
+        self.out = self.folder / 'self-acceptance-base'
         supplied = self._write_generated_evidence(lambda d: d.update(acceptance='accepted'))
         self.out = self.folder / 'self-acceptance'
         r = self.run_checks(evidence=[supplied])
@@ -635,3 +651,178 @@ class VerifyTests(unittest.TestCase):
                             plan_path=self.plan_path, task_id='T-01',
                             evidence_paths=[destination])
         self.assertEqual(result['status'], 'PASS')
+        document = json.loads((out / 'evidence.json').read_text())
+        self.assertEqual(document['excluded_paths'], ['failing-evidence.json'])
+        replay = verify.run_replay(self.root, self.path, out / 'evidence.json', self.folder / 'replay-in-repo')
+        self.assertEqual(replay['status'], 'PASS')
+        self.assertTrue(all(item['match'] for item in replay['records']))
+
+    def test_evidence_contradictions_and_check_binding_blocked(self):
+        original = json.loads(self._write_generated_evidence().read_text())
+
+        def contradictory(doc):
+            record = doc['records'][0]
+            record['status'] = 'FAIL'
+            record['exit_code'] = 1
+            record['defeater']['expected_status'] = 'FAIL'
+            record['defeater']['expected_exit_code'] = 1
+
+        def zero_exit_fail(doc):
+            record = doc['records'][0]
+            for target in (record, record['observation']):
+                target['status'] = 'FAIL'
+                target['exit_code'] = 0
+            record['defeater']['expected_status'] = 'FAIL'
+            record['defeater']['expected_exit_code'] = 0
+
+        def retargeted(doc):
+            record = doc['records'][0]
+            record['check'] = 'integration'
+            record['evidence_kind'] = 'acceptance'
+            doc['records'] = [record]
+
+        for name, mutate, code in (
+                ('contradictory', contradictory, 'EVIDENCE_INVALID'),
+                ('zero_exit_fail', zero_exit_fail, 'EVIDENCE_INVALID'),
+                ('retargeted', retargeted, 'EVIDENCE_INVALID')):
+            with self.subTest(name=name):
+                document = copy.deepcopy(original)
+                mutate(document)
+                self.assertTrue(evidence.validate_run_evidence(document) or name == 'retargeted')
+                path = self.folder / f'{name}-evidence.json'
+                path.write_text(json.dumps(document))
+                self.out = self.folder / f'out-{name}'
+                result = self.run_checks(evidence=[path])
+                self.assertEqual(result['status'], 'BLOCKED')
+                self.assertIn(code, {f['code'] for f in result['findings']})
+                self.assertNotEqual(result['status'], 'PASS')
+
+    def test_evidence_schema_strict_types(self):
+        original = json.loads(self._write_generated_evidence().read_text())
+        variants = {
+            'bool_version': lambda d: d.update(version=True),
+            'extra_record_key': lambda d: d['records'][0].update(extra=1),
+            'bad_reason': lambda d: d['records'][0].update(reason={'text': 'x'}),
+            'duplicate_record': lambda d: d['records'].append(copy.deepcopy(d['records'][0])),
+            'bool_exit': lambda d: (d['records'][0].update(exit_code=False),
+                                    d['records'][0]['observation'].update(exit_code=False),
+                                    d['records'][0]['defeater'].update(expected_exit_code=False)),
+            'bad_measurement_ref': lambda d: d['measurements'].append({'check': 'unit'}),
+        }
+        for name, mutate in variants.items():
+            with self.subTest(name=name):
+                document = copy.deepcopy(original)
+                mutate(document)
+                self.assertTrue(evidence.validate_run_evidence(document), name)
+
+    def test_unhashable_config_values_block_cli(self):
+        self.p['checks'][0]['evidence_kind'] = ['general']
+        self.path.write_text(json.dumps(self.p))
+        with self.assertRaises(ValueError):
+            verify.validate(self.p)
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--policy', str(self.path), 'validate'],
+                             capture_output=True)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn(b'BLOCKED', run.stderr)
+        self.assertNotIn(b'Traceback', run.stderr)
+        bad = copy.deepcopy(playbooks.load_playbook(self.folder / 'playbooks', 'feature').__dict__)
+        playbook_data = json.loads((self.folder / 'playbooks' / 'feature.json').read_text())
+        playbook_data['required_evidence'][0]['kind'] = ['acceptance']
+        (self.folder / 'playbooks' / 'feature.json').write_text(json.dumps(playbook_data))
+        self.p = policy()
+        self.path.write_text(json.dumps(self.p))
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--policy', str(self.path), 'validate'],
+                             capture_output=True)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn(b'BLOCKED', run.stderr)
+        self.assertNotIn(b'Traceback', run.stderr)
+        self.assertIsNotNone(bad)
+
+    def test_non_git_project_and_empty_repository_messages(self):
+        plain = self.folder / 'plain'
+        plain.mkdir()
+        self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
+        with self.assertRaisesRegex(ValueError, 'Git repository'):
+            verify.run(plain, self.path, 'full', self.base, self.folder / 'plain-out',
+                       plan_path=self.plan_path, task_id='T-01')
+        empty = self.folder / 'empty-git'
+        empty.mkdir()
+        subprocess.run(['git', '-C', str(empty), 'init', '-q'], check=True)
+        with self.assertRaisesRegex(ValueError, 'at least one commit'):
+            verify.run(empty, self.path, 'full', self.base, self.folder / 'empty-out',
+                       plan_path=self.plan_path, task_id='T-01')
+
+    def test_scope_deletion_blocks(self):
+        (self.root / 'src').write_text('old')
+        self.commit()
+        self.base = verify.head(self.root)
+        self.plan['base'] = self.base
+        (self.root / 'src').unlink()
+        self.commit()
+        plan = copy.deepcopy(self.plan)
+        plan['tasks'][0]['writes'] = ['docs']
+        r = self.run_checks(plan=plan)
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'SCOPE_VIOLATION')
+        self.assertEqual(r['findings'][0]['where']['paths'], ['src'])
+
+    def test_code_digest_covers_file_mode(self):
+        tool = self.root / 'tool.sh'
+        tool.write_text('#!/bin/sh\nexit 0\n')
+        self.commit()
+        first = verify.head(self.root)
+        first_digest = verify.git_tree_digest(self.root, first)
+        tool.chmod(0o755)
+        self.commit()
+        second = verify.head(self.root)
+        self.assertNotEqual(first_digest, verify.git_tree_digest(self.root, second))
+
+    def test_fail_with_gate_findings_and_blocked_check_reason(self):
+        self.p['checks'][1]['evidence_kind'] = 'general'
+        self.p['checks'][0]['argv'] = [sys.executable, '-c', 'raise SystemExit(1)']
+        r = self.run_checks()
+        self.assertEqual(r['status'], 'FAIL')
+        self.assertEqual(r['reason'], 'PLAYBOOK_EVIDENCE_MISSING')
+        self.assertIn('PLAYBOOK_EVIDENCE_MISSING', {f['code'] for f in r['findings']})
+        self.out = self.folder / 'blocked-check'
+        self.p = policy()
+        self.p['checks'][0]['argv'] = ['unavailable-command-blocked']
+        r = self.run_checks()
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'CHECK_BLOCKED')
+
+    @unittest.skipIf(sys.platform == 'win32', 'Symlink permissions vary')
+    def test_symlink_evidence_input_rejected(self):
+        valid = self._write_generated_evidence()
+        link = self.folder / 'evidence-link.json'
+        link.symlink_to(valid)
+        with self.assertRaisesRegex(ValueError, 'without symbolic links'):
+            self.run_checks(evidence=[link])
+
+    def test_run_detects_playbook_change_during_check(self):
+        playbook_file = self.folder / 'playbooks' / 'feature.json'
+        self.p['checks'][0]['argv'] = [
+            sys.executable, '-c',
+            f"from pathlib import Path; p=Path({str(playbook_file)!r}); "
+            "p.write_text(p.read_text() + ' '); print('ok')"]
+        r = self.run_checks()
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertEqual(r['reason'], 'VERIFICATION_INPUT_CHANGED')
+        self.assertTrue((self.out / 'report.json').is_file())
+
+    def test_cli_plan_self_acceptance_writes_report(self):
+        plan = copy.deepcopy(self.plan)
+        plan['tasks'][0]['acceptance'] = 'accepted'
+        self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(plan))
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                              '--policy', str(self.path), 'run', '--profile', 'full', '--base', self.base,
+                              '--plan', str(self.plan_path), '--task', 'T-01', '--out', str(self.out)],
+                             capture_output=True)
+        self.assertEqual(run.returncode, 2)
+        self.assertNotIn(b'Traceback', run.stderr)
+        report = json.loads((self.out / 'report.json').read_text())
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['reason'], 'SELF_ACCEPTANCE_FORBIDDEN')
+        self.assertEqual(report['findings'][0]['code'], 'SELF_ACCEPTANCE_FORBIDDEN')

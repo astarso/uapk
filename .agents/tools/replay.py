@@ -6,6 +6,8 @@ from pathlib import Path
 
 from kit_common import (Finding, RUNTIME_MODULES, SHA, check_output_dir, clean, digest_file, execute,
                         git_tree_digest, head, load, read_config, require, runner_digest, sha256_bytes, utc)
+
+# Replay validates artifact shapes before touching checks; malformed input is blocked, never a crash.
 import evidence
 import playbooks
 
@@ -40,53 +42,46 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
     report['evidence_sha256'] = evidence_hash
 
     loaded_playbook = None
-    if artifact is not None:
-        forbidden = evidence.find_acceptance_keys(artifact)
-        if forbidden is not None:
-            findings.append(forbidden)
-        schema = evidence.validate_run_evidence(artifact)
-        findings.extend(schema)
-        if forbidden is None and not schema:
-            if not artifact.get('records'):
-                findings.append(Finding('EVIDENCE_INVALID', 'Evidence contains no records'))
-            playbook_ref = artifact.get('playbook', {})
-            loaded_playbook = catalog.get(playbook_ref.get('id'))
-            report['playbook'] = {'id': playbook_ref.get('id'), 'sha256': playbook_ref.get('sha256')}
-            if loaded_playbook is None:
-                findings.append(Finding('EVIDENCE_INVALID',
-                                        f"Evidence references an unknown playbook: {playbook_ref.get('id')}",
-                                        {'playbook': playbook_ref.get('id')}))
-            if not clean(root):
-                findings.append(Finding('DIRTY_WORKTREE', 'Worktree must be clean for replay'))
-            if loaded_playbook is not None and clean(root) and not findings:
-                try:
-                    relative = evidence_path.resolve().relative_to(root)
-                    excludes = [relative.as_posix()]
-                except ValueError:
-                    excludes = []
-                code_sha256 = git_tree_digest(root, target, excludes)
-                current = {
-                    'sha': target,
-                    'base': artifact.get('base'),
-                    'task': artifact.get('task'),
-                    'code_sha256': code_sha256,
-                    'policy_sha256': policy_hash,
-                    'runner_sha256': runner_sha256,
-                    'playbook_id': loaded_playbook.id,
-                    'playbook_sha256': loaded_playbook.sha256,
-                }
-                drift = evidence.drift_findings(artifact, policy, current, None)
-                findings.extend(drift)
-                report['hashes'] = {'code_sha256': code_sha256, 'policy_sha256': policy_hash,
-                                    'runner_sha256': runner_sha256}
+    forbidden = evidence.find_acceptance_keys(artifact)
+    if forbidden is not None:
+        findings.append(forbidden)
+    schema = evidence.validate_run_evidence(artifact)
+    findings.extend(schema)
+    if forbidden is None and not schema and isinstance(artifact, dict):
+        playbook_ref = artifact['playbook']
+        loaded_playbook = catalog.get(playbook_ref['id'])
+        report['playbook'] = {'id': playbook_ref['id'], 'sha256': playbook_ref['sha256']}
+        if loaded_playbook is None:
+            findings.append(Finding('EVIDENCE_INVALID',
+                                    f"Evidence references an unknown playbook: {playbook_ref['id']}",
+                                    {'playbook': playbook_ref['id']}))
+        if not clean(root):
+            findings.append(Finding('DIRTY_WORKTREE', 'Worktree must be clean for replay'))
+        if loaded_playbook is not None and clean(root) and not findings:
+            code_sha256 = git_tree_digest(root, target, artifact['excluded_paths'])
+            current = {
+                'sha': target,
+                'base': artifact.get('base'),
+                'task': artifact.get('task'),
+                'code_sha256': code_sha256,
+                'policy_sha256': policy_hash,
+                'runner_sha256': runner_sha256,
+                'playbook_id': loaded_playbook.id,
+                'playbook_sha256': loaded_playbook.sha256,
+            }
+            drift = evidence.drift_findings(artifact, policy, current, None)
+            findings.extend(drift)
+            report['hashes'] = {'code_sha256': code_sha256, 'policy_sha256': policy_hash,
+                                'runner_sha256': runner_sha256}
 
     executed = {}
-    run_checks = (artifact is not None and not findings)
+    run_checks = isinstance(artifact, dict) and loaded_playbook is not None and not findings
     if run_checks:
         order = []
         for record in artifact['records']:
             if record['check'] not in order:
                 order.append(record['check'])
+        playbook_file = policy_path.parent / 'playbooks' / f'{loaded_playbook.id}.json'
         for check_id in order:
             if head(root) != target or not clean(root):
                 report['reason'] = 'WORKTREE_CHANGED'
@@ -95,8 +90,13 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
             result, log_stat = execute(root, checks[check_id], output, log_name=f'replay-{check_id}.log')
             executed[check_id] = (result, log_stat)
             check_output_dir(output, directory)
+            try:
+                playbook_same = sha256_bytes(read_config(playbook_file)) == loaded_playbook.sha256
+            except (OSError, ValueError):
+                playbook_same = False
             if (sha256_bytes(read_config(policy_path)) != policy_hash or
-                    runner_digest(Path(__file__).resolve().parent, RUNTIME_MODULES) != runner_sha256):
+                    runner_digest(Path(__file__).resolve().parent, RUNTIME_MODULES) != runner_sha256 or
+                    not playbook_same):
                 report['reason'] = 'VERIFICATION_INPUT_CHANGED'
                 break
             if head(root) != target or not clean(root):
@@ -119,12 +119,14 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
         except (OSError, ValueError):
             report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
 
-    if artifact is not None and isinstance(artifact.get('records'), list):
+    if isinstance(artifact, dict) and isinstance(artifact.get('records'), list):
         mismatch_findings = []
         for record in artifact['records']:
-            if not isinstance(record, dict) or 'check' not in record:
+            if not isinstance(record, dict):
                 continue
             check_id = record.get('check')
+            if not isinstance(check_id, str):
+                continue
             expected = {'status': record.get('status'), 'exit_code': record.get('exit_code')}
             info = executed.get(check_id)
             if info is None:

@@ -53,9 +53,12 @@ def validate_playbook(data, expected_id=None):
         keys(item, 'id kind outcome subject', 'Evidence rule', optional='same_check')
         rid = item['id']
         require(identifier(rid) and rid not in rules, f'{pid}: invalid or duplicate evidence rule ID')
-        require(item['kind'] in EVIDENCE_KINDS, f'{pid}/{rid}: unknown evidence kind')
-        require(item['outcome'] in OUTCOMES, f'{pid}/{rid}: invalid outcome')
-        require(item['subject'] in SUBJECTS, f'{pid}/{rid}: invalid subject')
+        require(isinstance(item['kind'], str) and item['kind'] in EVIDENCE_KINDS,
+                f'{pid}/{rid}: unknown evidence kind')
+        require(isinstance(item['outcome'], str) and item['outcome'] in OUTCOMES,
+                f'{pid}/{rid}: invalid outcome')
+        require(isinstance(item['subject'], str) and item['subject'] in SUBJECTS,
+                f'{pid}/{rid}: invalid subject')
         same = item.get('same_check')
         require(same is None or (identifier(same) and same != rid), f'{pid}/{rid}: invalid same_check reference')
         rules[rid] = EvidenceRule(rid, item['kind'], item['outcome'], item['subject'], same)

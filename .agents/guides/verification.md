@@ -4,7 +4,7 @@
 
 ## Configuration
 
-Start with the [example](../examples/verification.example.json). Supply your own requirements, paths, and commands. Policy format version **2** is required; version 1 is rejected with `POLICY_VERSION_MIGRATION_REQUIRED`.
+Start with the [example](../examples/verification.example.json). Copy it to `.agents/verification.json` before validating, because playbooks and measure benches are resolved relative to the policy file's directory. Supply your own requirements, paths, and commands. Policy format version **2** is required; version 1 is rejected with `POLICY_VERSION_MIGRATION_REQUIRED`.
 
 | Field | Value |
 |---|---|
@@ -52,7 +52,7 @@ Include both `AGENTS.md` and `.agents` in `protected_paths`. Add requirements, a
 
 ## Running checks
 
-Run commands from the project root. Policy v2 requires `--base`, `--plan`, and `--task` for both profiles. For `full`, set `BASE_SHA` to the full SHA of the trusted commit selected by the reviewer; it must be an ancestor of the commit under test and equal to the plan's `base`. Use a new directory outside the repository for each run.
+Run commands from the project root. `run`, `measure`, and `replay` require the project to be a Git repository with at least one commit; `validate` and `adr.py` also work without Git, and `workplan.py` validates plan files without looking up `base`. Policy v2 requires `--base`, `--plan`, and `--task` for both profiles. For `full`, set `BASE_SHA` to the full SHA of the trusted commit selected by the reviewer; it must be an ancestor of the commit under test and equal to the plan's `base`. Use a new directory outside the repository for each run.
 
 ```sh
 python3 .agents/tools/verify.py validate
@@ -62,7 +62,7 @@ python3 .agents/tools/verify.py run --profile full --base "$BASE_SHA" \
   --plan plan.json --task T-01 --out ../checks-full-01
 ```
 
-`--evidence PATH` is repeatable and accepts run-evidence and measurement artifacts. Use it for the `bug-fix` failing-commit artifact and for fresh measurements of checks with `measure`.
+`--evidence PATH` is repeatable and accepts run-evidence and measurement artifacts. Use it for the `bug-fix` failing-commit artifact and for fresh measurements of checks with `measure`. Evidence, policy, plan, and decision inputs must be regular UTF-8 JSON files without symbolic links, at most 4 MiB each.
 
 `validate` checks the file structure, every playbook in the policy directory, and every configured measure bench, and returns `2` for a draft and `0` for a valid `configured` policy. The owner retains authority to approve requirements.
 
@@ -76,20 +76,42 @@ Run project tests directly while editing. A report tied to a SHA requires a clea
 
 ## Gates in policy version 2
 
-Each `run` gate blocks acceptance with `BLOCKED` (exit code 2), a concise `reason`, and structured `findings` entries (`code`, `message`, `where`):
+Gate-only failures yield `BLOCKED` (exit code 2), a concise `reason`, and structured `findings` entries (`code`, `message`, `where`). If an executed check itself fails, the report keeps status `FAIL` (exit code 1) while findings are still recorded and `reason` carries the first gate finding code when present; a blocked check without gate findings uses `reason: CHECK_BLOCKED`. Gates:
 
 - **Scope.** `plan.base` must equal `--base`. Every path in `git diff --name-only --no-renames base..target` must fall under the selected task's `writes`; otherwise `SCOPE_VIOLATION` lists the offending paths. Renames expose both sides; the existing protected-change and clean-tree checks still run first.
-- **Playbook evidence (`full`).** The selected task's playbook rules must be satisfied. Ancestor rules require a supplied run-evidence artifact from a commit in `[base, target)`, with matching policy/runner/playbook hashes and a code hash equal to that ancestor's tree; target rules use fresh records. Missing rules yield `PLAYBOOK_EVIDENCE_MISSING`.
-- **Evidence integrity.** Supplied artifacts must contain `observation`, structural `defeater`, and all required hashes. Missing fields yield `MISSING_OBSERVATION` or `MISSING_DEFEATER`; malformed or inconsistent artifacts yield `EVIDENCE_INVALID`.
-- **Drift.** Supplied evidence or measurements whose hashes do not match the current subject (or a valid ancestor chain for playbook rules) yield `STALE_EVIDENCE`. Unknown or unlinked requirement/check references yield `ORPHANED_EVIDENCE`. In `full`, every machine requirement needs fresh `PASS` evidence or `UNPROVED_REQUIREMENT` is raised.
-- **Self-acceptance.** Any `acceptance` or `accepted` key in policy, plan, or supplied evidence yields `SELF_ACCEPTANCE_FORBIDDEN`. `run` never writes `accepted` and always reports `integration_authorized: false`.
-- **Measure (`full`).** Every check with `measure` needs a fresh measurement artifact. Missing -> `MEASUREMENT_MISSING`; stale -> `STALE_EVIDENCE`; blocked measurement (clean failed or invalid mutant) -> `INVALID_MEASUREMENT`; valid but below threshold -> `LOW_KILL_RATE`; orphaned check -> `ORPHANED_EVIDENCE`.
+- **Playbook evidence (`full`).** The selected task's playbook rules must be satisfied. Ancestor rules require a supplied run-evidence artifact from a commit in `[base, target]` (descendant-or-equal of `base`, strict ancestor of target), with matching policy/runner/playbook hashes and a code hash equal to that ancestor's tree computed with the artifact's `excluded_paths`; target rules use fresh records. Missing rules yield `PLAYBOOK_EVIDENCE_MISSING`.
+- **Evidence integrity and binding.** Supplied artifacts must contain machine `observation`, structural `defeater`, and all required hashes. `observation.status` and `observation.exit_code` must equal the record's values, status must agree with exit code (`PASS` -> 0, `FAIL` -> non-zero, `BLOCKED` -> null), `observation.argv`, `cwd`, and `log` must match the policy check, and record hashes must match the artifact subject. Missing fields yield `MISSING_OBSERVATION` or `MISSING_DEFEATER`; malformed, contradictory, duplicate, or unbound records yield `EVIDENCE_INVALID`.
+- **Drift.** Supplied evidence or measurements whose hashes do not match the current subject (or a valid ancestor chain for playbook rules) yield `STALE_EVIDENCE`. Unknown or unlinked requirement/check references and measurements for checks without a measure configuration yield `ORPHANED_EVIDENCE`. In `full`, every machine requirement needs fresh `PASS` evidence or `UNPROVED_REQUIREMENT` is raised.
+- **Self-acceptance.** Any `acceptance` or `accepted` key in policy, plan, or supplied evidence yields `SELF_ACCEPTANCE_FORBIDDEN`. Policy and plan violations are written as a blocked `report.json` when `--out` is provided. `run` never writes `accepted` and always reports `integration_authorized: false`.
+- **Measure (`full`).** Every check with `measure` needs a fresh measurement artifact. Missing -> `MEASUREMENT_MISSING`; stale (including changed code, policy, runner, bench, clean fixture, or mutants) -> `STALE_EVIDENCE`; blocked measurement (clean failed, invalid mutant, integrity or input changes) -> `INVALID_MEASUREMENT`; valid but below threshold -> `LOW_KILL_RATE`; orphaned check -> `ORPHANED_EVIDENCE`. Measurement `status`, `exit_code`, counts, and `kill_rate` must be internally consistent.
 
-`fast` runs the schema, scope, and drift checks that apply but deliberately remains partial: it does not require full-profile coverage or measurements, and it never grants acceptance.
+`fast` runs the schema, scope, and drift checks that apply but deliberately remains partial: it does not require full-profile coverage, playbook evidence rules, or measurements, and it never grants acceptance.
+
+Trusted inputs are rechecked while `run` executes: policy, runner modules, the selected playbook file, and configured bench/clean/mutant files must stay unchanged, and any change yields `BLOCKED` with `VERIFICATION_INPUT_CHANGED`.
 
 ## Evidence, measure, replay, and review
 
-`--out` receives `report.json`, logs, and (when checks were collected) `evidence.json`. `evidence.json` contains one record per `(requirement, check)` with machine `observation`, structural `defeater`, and code/policy/runner/playbook hashes. `code_sha256` is SHA-256 over `git ls-tree -r -z --full-tree <commit>` entries (`path\0object-id\n`), excluding supplied evidence paths inside the repository; `runner_sha256` covers the runtime tool modules. The report includes commit and base SHAs, code/policy/runner hashes, playbook binding, checks, findings, durations, log hashes, and `evidence_sha256`.
+`--out` receives `report.json`, logs, and (when checks were collected) `evidence.json`. `evidence.json` contains one record per `(requirement, check)` with machine `observation`, structural `defeater`, and code/policy/runner/playbook hashes, plus `excluded_paths` used to compute `code_sha256`. `code_sha256` is SHA-256 over `git ls-tree -r -z --full-tree <commit>` entries (`path\0mode\0type\0object-id\n`), excluding literal supplied evidence paths inside the repository recorded in `excluded_paths`; `replay` applies the same exclusions. `runner_sha256` covers the runtime tool modules. The report includes commit and base SHAs, code/policy/runner hashes, `excluded_paths`, playbook binding, checks, findings, durations, log hashes, and `evidence_sha256`.
+
+### Measure bench format
+
+A bench is a JSON file resolved relative to the policy directory (for example `.agents/bench/unit.json`) and confined to that directory:
+
+```json
+{
+  "version": 1,
+  "target": "src/example.py",
+  "clean": "clean/example.py",
+  "mutants": [
+    {"id": "m1", "class": "boundary", "file": "mutants/m1_example.py"}
+  ]
+}
+```
+
+- `version` is `1`; `target` is a literal repository path replaced in the staged copy.
+- `clean` is optional; when present it replaces `target` for the clean run.
+- `mutants` is required, nonempty (at most 1024), and is a list of objects with unique identifier `id`, identifier `class`, and literal `file`.
+- `clean` and mutant files are literal paths relative to the bench file, must be regular files without symbolic links, and must resolve inside the policy directory. A working example is shipped under [`.agents/examples/measure-bench/`](../examples/README.md).
 
 Measure a configured check against planted defects:
 
@@ -97,7 +119,7 @@ Measure a configured check against planted defects:
 python3 .agents/tools/verify.py measure --check unit --out ../measure-unit
 ```
 
-`measurement.json` records clean and mutant outcomes (`KILLED`, `SURVIVED`, `INVALID`), counts, `kill_rate`, machine observation, structural defeater, and hashes of code, policy, runner, bench, and mutant files. Exit codes: 0 `PASS`, 1 `FAIL LOW_KILL_RATE`, 2 `BLOCKED` (`CLEAN_FAILED`, `INVALID_MUTANT`, input errors). Pass the artifact to `run --evidence`.
+`measurement.json` records clean and mutant outcomes (`KILLED`, `SURVIVED`, `INVALID`), counts, `kill_rate`, machine observation, structural defeater, and hashes of code, policy, runner, bench, clean fixture, and mutant files. Status and exit codes must agree: `PASS` clean exits 0, `FAIL` exits non-zero, `KILLED` requires a non-zero failure, `SURVIVED` exits 0, and `INVALID` means the check could not start/complete with a reason. Measure rechecks HEAD, worktree cleanliness, policy, runner, bench, clean, and mutant hashes around staged runs; changes yield `BLOCKED` (`WORKTREE_CHANGED`, `VERIFICATION_INPUT_CHANGED`, `EVIDENCE_INTEGRITY_FAILURE`, `CLEAN_FAILED`, or `INVALID_MUTANT`). Exit codes: 0 `PASS`, 1 `FAIL LOW_KILL_RATE`, 2 `BLOCKED` (including invalid input). Pass the artifact to `run --evidence`.
 
 Replay recorded evidence against a clean checkout of the same commit:
 
@@ -105,9 +127,9 @@ Replay recorded evidence against a clean checkout of the same commit:
 python3 .agents/tools/verify.py replay --evidence ../checks-full-01/evidence.json --out ../replay-01
 ```
 
-Replay checks subject hashes, rejects malformed evidence and acceptance keys, re-runs each recorded check, compares recorded status and exit code (not log bytes), and writes `report.json` with `expected`, `actual`, `match`, and log hashes. Exit 0 means all records match; 2 means stale, invalid, or `REPLAY_MISMATCH`. Replay never edits the original evidence.
+Replay checks subject hashes (applying the evidence artifact's `excluded_paths`), rejects non-object or malformed evidence and acceptance keys, re-runs each recorded check, compares recorded status and exit code (not log bytes), rechecks policy/runner/playbook integrity, and writes `report.json` with `expected`, `actual`, `match`, and log hashes. Exit 0 means all records match; 2 means stale, invalid, or `REPLAY_MISMATCH`. Replay never edits the original evidence.
 
-A separate reviewer records acceptance with a decision file bound to a `PASS` report:
+A separate reviewer records acceptance with a decision file bound to a `full`-profile `PASS` report. Review validates the complete report schema: version 2, profile `full`, no findings or protected changes, nonempty checks all `PASS` with exit 0, valid evidence hash, `integration_authorized: false`, and empty `reason`; `fast` or partial reports are rejected (`REPORT_NOT_PASS`). Review output must be a new directory outside the repository root (`--root`, defaulting to the project root).
 
 ```sh
 python3 .agents/tools/verify.py review --report ../checks-full-01/report.json \
@@ -143,9 +165,10 @@ The script blocks a normal run if protected files differ from the baseline. An i
 
 ## Limitations
 
-- Public JSON inputs must be regular UTF-8 files of at most 4 MiB each. A BOM is allowed. Path comparisons are case-sensitive and Git filenames use UTF-8. Use literal paths without `*`, `?`, `[`, `.git` components, or trailing periods or spaces. Check separately for collisions on case-insensitive file systems. Check IDs must be unique regardless of case and must avoid Windows device names.
+- Public JSON inputs must be regular UTF-8 files without symbolic links, at most 4 MiB each. A BOM is allowed. Invalid values such as lists where strings are required are rejected as `BLOCKED` (exit code 2), not tracebacks. Path comparisons are case-sensitive and Git filenames use UTF-8. Use literal paths without `*`, `?`, `[`, `.git` components, or trailing periods or spaces. Check separately for collisions on case-insensitive file systems. Check IDs must be unique regardless of case and must avoid Windows device names.
+- `run`, `measure`, and `replay` require a Git repository with at least one commit. GitHub-style submodule gitlinks are skipped when `measure` stages tracked files; checks that depend on submodule contents are unsupported. `measure` resolves temporary directories, so a symlinked `TMPDIR` works.
 - Evidence, reports, and reviewer decisions are structurally bound by SHA-256 hashes, not signed. A process with the same file access can create a decision file; reviewer identity is procedural. Hashes cannot establish authorship.
-- `code_sha256` excludes supplied evidence paths inside the repository; committing new evidence for the same code changes the commit SHA even though the tree hash without that file is stable. Keep failing-commit evidence for playbook chains unchanged.
+- `code_sha256` excludes literal supplied evidence paths inside the repository recorded in `excluded_paths`; committing new evidence for the same code changes the commit SHA even though the tree hash without that file is stable. Keep failing-commit evidence for playbook chains unchanged. Inputs are not accepted through symbolic links.
 - The script checks Git state and the integrity of inputs and logs at specific times. It may miss ignored files, temporary changes reversed between checks, and changes made after the report was written.
 - `measure` executes project checks against staged copies of tracked files in temporary directories, so checks that need ignored files, `.git`, or external services may behave differently; mutant replacement does not preserve executable bits. `measure`, `run`, and `replay` execute untrusted commands and inherit the process environment and permissions; CI provides isolation. On timeout, the script terminates the process group on POSIX and the direct child on Windows. Detached processes require external supervision.
 - Measurements are bound to the full `code_sha256`; any code change makes them stale and requires rerunning `measure`. `INVALID` mutants block a measurement, and any non-zero exit (including timeout) counts as `KILLED`.

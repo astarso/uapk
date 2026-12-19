@@ -220,6 +220,51 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertEqual(report['reason'], 'EVIDENCE_INTEGRITY_FAILURE')
 
+    def test_replay_blocks_non_object_evidence_without_crash(self):
+        for index, payload in enumerate(('[1,2,3]', '42', '"text"', 'null')):
+            with self.subTest(payload=payload):
+                path = self.folder / f'non-object-{index}.json'
+                path.write_text(payload)
+                report = self.replay(path, f'replay-non-object-{index}')
+                self.assertEqual(report['status'], 'BLOCKED')
+                self.assertEqual(report['reason'], 'EVIDENCE_INVALID')
+                self.assertIn('EVIDENCE_INVALID', {f['code'] for f in report['findings']})
+                self.assertTrue((self.folder / f'replay-non-object-{index}' / 'report.json').is_file())
+        evidence_path = self.make_evidence()
+        document = json.loads(evidence_path.read_text())
+        document['records'][0]['check'] = ['unit']
+        malformed = self.supplied('unhashable-check.json', document)
+        report = self.replay(malformed, 'replay-unhashable')
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['reason'], 'EVIDENCE_INVALID')
+
+    def test_replay_rejects_contradictory_observation(self):
+        evidence_path = self.make_evidence()
+        document = json.loads(evidence_path.read_text())
+        record = document['records'][0]
+        record['observation']['status'] = 'FAIL'
+        record['observation']['exit_code'] = 7
+        path = self.supplied('contradictory.json', document)
+        report = self.replay(path, 'replay-contradictory')
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['reason'], 'EVIDENCE_INVALID')
+        self.assertIn('EVIDENCE_INVALID', {f['code'] for f in report['findings']})
+
+    def test_replay_detects_playbook_change_during_run(self):
+        playbook_file = self.folder / 'playbooks' / 'feature.json'
+        flag = self.folder / 'tamper-flag.txt'
+        flag.write_text('0')
+        self.p['checks'][0]['argv'] = [
+            sys.executable, '-c',
+            f"from pathlib import Path; flag=Path({str(flag)!r}); "
+            f"p=Path({str(playbook_file)!r}); "
+            "flag.read_text() == '1' and p.write_text(p.read_text() + ' '); print('ok')"]
+        evidence_path = self.make_evidence('playbook-tamper')
+        flag.write_text('1')
+        report = self.replay(evidence_path, 'replay-playbook-tamper')
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['reason'], 'VERIFICATION_INPUT_CHANGED')
+
     def test_replay_rejects_duplicate_json_keys_and_output_symlink(self):
         evidence = self.make_evidence()
         duplicate = self.folder / 'duplicate.json'
@@ -238,6 +283,13 @@ class ReplayTests(unittest.TestCase):
     def test_replay_cli_exit_codes(self):
         evidence = self.make_evidence()
         self.write_policy()
+        non_object = self.folder / 'non-object.json'
+        non_object.write_text('[1,2,3]')
+        bad_run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                                  '--policy', str(self.path), 'replay', '--evidence', str(non_object),
+                                  '--out', str(self.folder / 'cli-non-object')], capture_output=True)
+        self.assertEqual(bad_run.returncode, 2)
+        self.assertNotIn(b'Traceback', bad_run.stderr)
         run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
                               '--policy', str(self.path), 'replay', '--evidence', str(evidence),
                               '--out', str(self.folder / 'cli-pass')], capture_output=True)
