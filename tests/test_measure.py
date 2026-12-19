@@ -366,6 +366,26 @@ class MeasureTests(unittest.TestCase):
                 self.assertIn('EVIDENCE_INVALID', {f['code'] for f in result['findings']})
                 self.assertNotEqual(result['status'], 'PASS')
 
+    def test_measurement_sha_provenance_validated(self):
+        self.measure()
+        cases = {'nonexistent': 'f' * 40}
+        tree = subprocess.check_output(
+            ['git', '-C', str(self.root), 'rev-parse', 'HEAD^{tree}']).decode().strip()
+        descendant = subprocess.run(
+            ['git', '-C', str(self.root), 'commit-tree', tree, '-p', self.base],
+            input=b'descendant\n', check=True, capture_output=True).stdout.decode().strip()
+        cases['descendant'] = descendant
+        for name, sha_value in cases.items():
+            with self.subTest(name=name):
+                document = json.loads((self.folder / 'measure' / 'measurement.json').read_text())
+                document['sha'] = sha_value
+                self.assertEqual(evidence.validate_measurement(document), [])
+                path = self.folder / f'bad-sha-{name}.json'
+                path.write_text(json.dumps(document))
+                r = self.full(name=f'full-sha-{name}', evidence_paths=[path])
+                self.assertEqual(r['status'], 'BLOCKED')
+                self.assertIn('EVIDENCE_INVALID', {f['code'] for f in r['findings']})
+
     def test_public_measurement_gate_handles_huge_kill_rate(self):
         artifact = self.measure()
         bad = json.loads(json.dumps(artifact))
@@ -490,6 +510,7 @@ class MeasureTests(unittest.TestCase):
         artifact = verify.run_measure(self.root, self.path, 'unit', out)
         self.assertEqual(artifact['status'], 'BLOCKED')
         self.assertTrue((out / 'measurement.json').is_file())
+        self.assertEqual(evidence.validate_measurement(artifact), [])
 
     def test_measure_works_with_symlinked_tempdir(self):
         real = self.folder / 'tmp-real'

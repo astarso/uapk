@@ -36,6 +36,10 @@ class DocsTests(unittest.TestCase):
         self.assertEqual(link_targets(english), link_targets(russian))
         self.assertEqual(len(headings(english)), len(headings(russian)))
         self.assertEqual(len(headings(english)), 15)
+        self.assertEqual(re.findall(r'^(#{1,6})\s', english, re.M),
+                         re.findall(r'^(#{1,6})\s', russian, re.M))
+        self.assertEqual(sorted(re.findall(r'`([^`\n]+)`', english)),
+                         sorted(re.findall(r'`([^`\n]+)`', russian)))
         blocks_en = [body for lang, body in re.findall(r'```([a-z]*)\n(.*?)```', english, re.S) if lang != 'text']
         blocks_ru = [body for lang, body in re.findall(r'```([a-z]*)\n(.*?)```', russian, re.S) if lang != 'text']
         self.assertEqual(blocks_en, blocks_ru)
@@ -78,6 +82,9 @@ class DocsTests(unittest.TestCase):
             evidence_path = re.search(r'docs/plans/[\w./-]+\.md', text)
             self.assertIsNotNone(evidence_path)
             self.assertTrue((ROOT / evidence_path.group(0)).is_file())
+            subprocess.run(['git', '-C', str(ROOT), 'cat-file', '-e',
+                            match.group(1) + ':' + evidence_path.group(0)],
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         else:
             self.assertIn('- Implementation: IN_PROGRESS', text)
             self.assertIn('- Verified SHA: -', text)

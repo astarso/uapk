@@ -137,8 +137,9 @@ def check_history(folder, base, result):
     """Check published IDs and status transitions without assessing the meaning of the diff."""
     if not valid_sha(base):
         raise ValueError('base: expected a full SHA')
-    if any(k in os.environ for k in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR')):
-        raise ValueError('Remove Git directory or index overrides from the environment')
+    if any(k in os.environ for k in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR',
+                                     'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE')):
+        raise ValueError('Remove Git directory, object-store, or index overrides from the environment')
     def git(*args):
         return subprocess.check_output(['git', '--no-replace-objects', '-C', str(folder), *args], stderr=subprocess.PIPE, timeout=30)
     root = Path(os.fsdecode(git('rev-parse', '--show-toplevel')).removesuffix('\n')).resolve()

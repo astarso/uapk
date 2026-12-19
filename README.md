@@ -146,7 +146,7 @@ Run the second command only if the preflight check succeeds and there are no con
 | `.agents/` | Configuration, rules, templates, examples, and scripts |
 | `docs/adr/README.md` | Initial index for architecture decision records |
 
-If your project already has a decision registry or does not need one, add `--no-adr` to both commands. If a registry is in use, record its actual path in the project profile and verification policy. The installer does not initialize Git, add hooks, or modify CI. `INSTALL.md`, the distribution's README files, `install.py`, distribution tests, and the checksum manifest are not copied into your project.
+If your project already has a decision registry or does not need one, add `--no-adr` to both commands. If a registry is in use, record its actual path in the project profile and verification policy. The installer does not initialize Git, add hooks, or modify CI. `INSTALL.md`, the distribution's README files, `LICENSE`, `install.py`, distribution tests, and the checksum manifest are not copied into your project; the manifest verifies `LICENSE` as part of the distribution itself.
 
 If a path conflict is detected, the installer exits with code `2` without overwriting files. If `AGENTS.md` or `.agents/` already exists, follow the integration procedure in [INSTALL.md](INSTALL.md): install the KIT into an empty temporary directory, compare the files, and reconcile the rules while preserving the project's requirements. Do not delete files to bypass the installer's refusal.
 

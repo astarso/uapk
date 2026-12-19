@@ -241,11 +241,23 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             for item in schema:
                 gate_findings.append(Finding(item.code, item.message, {**item.where, 'evidence': path.name}))
             continue
-        if kind != 'measurement' and not _artifact_exclusions_valid(root, data):
-            gate_findings.append(Finding('EVIDENCE_INVALID',
-                                         'Evidence excluded_paths must reference evidence artifacts',
-                                         {'evidence': path.name}))
-            continue
+        if kind != 'measurement':
+            if not _artifact_exclusions_valid(root, data):
+                gate_findings.append(Finding('EVIDENCE_INVALID',
+                                             'Evidence excluded_paths must reference evidence artifacts',
+                                             {'evidence': path.name}))
+                continue
+        else:
+            try:
+                resolved = git(root, 'rev-parse', '--verify', data['sha'] + '^{commit}').decode().strip()
+                if resolved != data['sha']:
+                    raise ValueError('measurement sha mismatch')
+                git(root, 'merge-base', '--is-ancestor', data['sha'], target)
+            except (OSError, subprocess.SubprocessError, ValueError):
+                gate_findings.append(Finding('EVIDENCE_INVALID',
+                                             'Measurement sha is not an ancestor commit',
+                                             {'evidence': path.name}))
+                continue
         supplied_valid.append((path, data, raw_hash, 'measurement' if kind == 'measurement' else 'run'))
 
     playbook_file = policy_path.parent / 'playbooks' / f'{playbook.id}.json'
@@ -355,14 +367,25 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
             check['evidence_integrity'] = 'FAIL'
 
-    ancestor_evidence_expected = (profile == 'full' and
-                                  any(rule.subject == 'ancestor' for rule in playbook.required_evidence))
+    ancestor_rules = ([(rule.kind, rule.outcome) for rule in playbook.required_evidence
+                       if rule.subject == 'ancestor'] if profile == 'full' else [])
+
+    def acceptable_ancestor(artifact):
+        if not ancestor_rules or not isinstance(artifact, dict):
+            return False
+        records = artifact.get('records', [])
+        eligible = any(isinstance(record, dict) and
+                       any(record.get('evidence_kind') == kind and record.get('status') == outcome
+                           for kind, outcome in ancestor_rules)
+                       for record in records)
+        return eligible and valid_ancestor(artifact)
+
     for path, artifact, raw_hash, kind in supplied_valid:
         if kind == 'run':
             drift = evidence.drift_findings(artifact, policy, current_hashes,
-                                            valid_ancestor if ancestor_evidence_expected else None)
+                                            acceptable_ancestor if ancestor_rules else None)
             gate_findings.extend(drift)
-            if ancestor_evidence_expected and not drift and valid_ancestor(artifact):
+            if ancestor_rules and not drift and acceptable_ancestor(artifact):
                 ancestor_records.extend(artifact['records'])
         else:
             drift = evidence.measurement_drift_findings(artifact, policy, current_hashes, benches)

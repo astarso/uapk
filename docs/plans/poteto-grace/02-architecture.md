@@ -287,10 +287,11 @@ documented.
 8. Drift gate over supplied artifacts:
    - `STALE_EVIDENCE`: hashes do not match current target/policy/runner/
      playbook. The ancestor exemption applies only in `full` when the selected
-     playbook declares ancestor-subject rules; otherwise an older-commit
-     artifact is stale. Measurement artifacts must match current code tree/
-     policy/runner/bench/clean/mutant hashes (their `sha` records the
-     generation commit).
+     playbook declares ancestor-subject rules and the artifact contains
+     matching ancestor evidence; otherwise an older-commit artifact is stale.
+     Measurement artifacts must match current code tree/policy/runner/bench/
+     clean/mutant hashes, and their recorded generation `sha` must resolve to
+     the target commit or an ancestor of it (otherwise `EVIDENCE_INVALID`).
    - `UNPROVED_REQUIREMENT`: a machine requirement has no fresh PASS record in
      full profile.
    - `ORPHANED_EVIDENCE`: record references a requirement, check, or
@@ -311,10 +312,14 @@ documented.
     reports.
 11. Status/exit codes stay `PASS=0`, `FAIL=1`, `BLOCKED=2`: an executed check
     failure keeps `FAIL` (findings are still recorded and `reason` carries the
-    first gate finding code when present); gate-only findings or a check
-    `BLOCKED` yield `BLOCKED` with `findings: [{"code": ..., "message": ...,
-    "where": {...}}]` and a concise `reason` (`CHECK_BLOCKED` when no finding
-    code applies).
+    first gate finding code when present); gate-only findings yield `BLOCKED`
+    with `findings: [{"code": ..., "message": ..., "where": {...}}]` and a
+    concise `reason`. A blocked check without gate findings yields `BLOCKED`
+    with `reason: CHECK_BLOCKED` and may have `findings: []`; early run blocks
+    (`POLICY_DRAFT`, `DIRTY_WORKTREE`, `PROTECTED_CHANGE_REQUIRES_POLICY_REVIEW`,
+    `WORKTREE_CHANGED`, `VERIFICATION_INPUT_CHANGED`,
+    `EVIDENCE_INTEGRITY_FAILURE`) similarly report status and `reason` without
+    requiring findings entries.
 
 ### `verify.py measure`
 
@@ -329,7 +334,9 @@ documented.
 1. Load policy v2 and a supplied `run-evidence` artifact; reject self-acceptance
    keys and malformed records.
 2. Require clean checkout whose `sha`, `policy_sha256`, `runner_sha256`, and
-   `playbook_sha256` match the evidence; otherwise `STALE_EVIDENCE`/`BLOCKED`.
+   `playbook_sha256` match the evidence, and a `base` that is an existing
+   ancestor commit of the target; otherwise `STALE_EVIDENCE`/`EVIDENCE_INVALID`/
+   `BLOCKED`.
 3. Re-run each recorded target check in a new `--out` directory and compare
    recorded status and exit code (not log bytes, which may contain timings).
    Any difference yields `REPLAY_MISMATCH`; the replay report records

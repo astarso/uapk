@@ -37,7 +37,7 @@ To keep an existing registry, use the following command.
 python3 "/path/to/kit/install.py" --no-adr "/path/to/project"
 ```
 
-Keep the ZIP archive, distribution README files, this guide, installer, distribution tests, and manifest outside the target project. Preserve the project's README. If installation fails, inspect the result before retrying. The installer attempts to undo its writes, but some files may remain.
+Keep the ZIP archive, distribution README files, this guide, `LICENSE`, installer, distribution tests, and manifest outside the target project (the manifest verifies `LICENSE` as a distribution file, and it is not copied into the target). Preserve the project's README. If installation fails, inspect the result before retrying. The installer attempts to undo its writes, but some files may remain.
 
 ### B. Existing AGENTS.md, .agents, or other agent rules
 

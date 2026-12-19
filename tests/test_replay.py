@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
+import kit_common
 import verify
 
 
@@ -315,7 +316,9 @@ class ReplayTests(unittest.TestCase):
 
     def test_replay_deep_json_writes_blocked_report(self):
         deep = self.folder / 'deep.json'
-        deep.write_text('[' * 2500 + ']' * 2500)
+        deep.write_text('[' * 20000 + ']' * 20000)
+        with self.assertRaisesRegex(ValueError, 'nesting is too deep'):
+            kit_common.load(deep)
         report = self.replay(deep, 'replay-deep')
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertEqual(report['reason'], 'EVIDENCE_INVALID')

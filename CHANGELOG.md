@@ -18,6 +18,7 @@
 - Replaced `.agents/guides/bootstrap.md` with `.agents/guides/kit-lifecycle.md` and updated internal links. Initial installation now has separate instructions from maintenance and routine development.
 - The README covers two installation methods, a sample agent prompt, status definitions, and the scope of each instruction file.
 - The installer continues to reject overwrites and leaves file merges to the user.
+- The distribution manifest includes `LICENSE`; it is verified as a distribution file and is not copied into installed projects.
 
 ## V1.0.0
 

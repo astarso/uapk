@@ -317,11 +317,10 @@ def execute(root, item, output, log_name=None):
                 else:
                     proc.kill()
                 proc.wait()
-                if proc.returncode == 0:
-                    result.update(status='PASS', reason=None, exit_code=0)
-                else:
-                    result.update(status='FAIL', reason='TIMEOUT',
-                                  exit_code=proc.returncode if type(proc.returncode) is int and proc.returncode != 0 else 1)
+                code = proc.returncode
+                if type(code) is not int or code == 0:
+                    code = 1
+                result.update(status='FAIL', reason='TIMEOUT', exit_code=code)
         except (OSError, ValueError) as exc:
             result.update(status='BLOCKED', exit_code=None, reason=str(exc))
         # Hash the open file even if the command replaced the path.

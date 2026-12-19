@@ -46,6 +46,7 @@ RUNTIME_MODULES: tuple[str, ...] = (
     'kit_common.py', 'workplan.py', 'playbooks.py', 'evidence.py',
     'measure.py', 'replay.py', 'verify.py',
 )
+GIT_ENV_OVERRIDES: tuple[str, ...] = (...)
 
 @dataclass(frozen=True)
 class Finding:
@@ -78,10 +79,15 @@ def digest_file(path: Path) -> str: ...
 def sha256_json(value: object) -> str: ...
 def git_tree_digest(root: Path, commit: str, exclude: Sequence[str] = ()) -> str: ...
 def runner_digest(tools_dir: Path, modules: Sequence[str] = RUNTIME_MODULES) -> str: ...
+def validate_output(root: Path, output: Path) -> tuple[Path, Path]: ...
+def validate_review_output(root: Path, output: Path) -> tuple[Path, Path]: ...
 def prepare_output(root: Path, output: Path) -> os.stat_result: ...
 def check_output_dir(output: Path, directory: os.stat_result) -> None: ...
+def repo_relative(path: Path, root: Path) -> str | None: ...
+def git_path_arg(path: str) -> str: ...
+def git_blob_raw(root: Path, commit: str, path: str) -> bytes | None: ...
 def execute(root: Path, item: dict, output: Path,
-            log_name: str | None = None) -> tuple[dict, os.stat_result]: ...
+            log_name: str | None = None) -> tuple[dict, os.stat_result | None]: ...
 ```
 
 ### `workplan.py`
@@ -163,6 +169,9 @@ def validate_measurements_for_policy(policy: dict, measurements: Sequence[dict],
                                      current_hashes: Mapping[str, str],
                                      benches: Mapping[str, object],
                                      profile: str) -> list[Finding]: ...
+def measurement_drift_findings(artifact: dict, policy: dict,
+                               current_hashes: Mapping[str, str],
+                               benches: Mapping[str, object]) -> list[Finding]: ...
 def validate_review_decision(report: dict, report_sha256: str, decision: dict) -> list[Finding]: ...
 def build_review_record(report: dict, report_sha256: str, decision: dict) -> dict[str, object]: ...
 ```
@@ -228,7 +237,7 @@ def run_measure(root: Path, policy_path: Path, check_id: str,
 def run_replay(root: Path, policy_path: Path, evidence_path: Path,
                output: Path) -> dict[str, object]: ...
 def review(report_path: Path, decision_path: Path, output: Path,
-           root: Path) -> dict[str, object]: ...
+           root: Path | None = None) -> dict[str, object]: ...  # runtime requires non-None root
 def main() -> int: ...
 ```
 
@@ -298,10 +307,11 @@ measure gates are deferred to `full`; `review` rejects non-`full` reports.
 
 ```text
 main -> verify.run_measure
+ -> load/validate_v2, clean/head, runner_digest, measure.load_bench, output guards
  -> measure.measure_check
-    -> load/validate_v2/clean/head/load_bench/output guards/input recheck
+    -> bench/policy/runner snapshot, input recheck
     -> for clean and each mutant: measure.staged_copy -> kit_common.execute
-    -> measure.classify_mutant
+    -> measure.classify_mutant, integrity/input rechecks
  -> write measurement.json + logs, return status
 ```
 
@@ -476,8 +486,10 @@ timeouts, dirty/untracked, file modifications, symlink cwd). New tests:
    without a workplan.
 5. **Measure classification**: any nonzero exit (including timeout or a mutant
    that crashes on import) counts as KILLED, and any INVALID mutant blocks the
-   whole measurement. Also a measurement is bound to the full `code_sha256`,
-   so every code change makes it stale and requires rerunning `measure`.
+   whole measurement. A measurement is bound to the code tree digest excluding
+   tracked supplied evidence/measurement artifact paths at the subject commit,
+   policy, runner, bench, clean, and mutant hashes, so any change to those
+   inputs makes it stale and requires rerunning `measure`.
 6. **Reviewer identity is procedural**: the separate `review` command and
    artifact structurally prevent `run` from accepting work, but a process with
    the same file access can still author a decision file. This is documented

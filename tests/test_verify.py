@@ -561,10 +561,14 @@ class VerifyTests(unittest.TestCase):
             ['git', '-C', str(self.root), 'commit-tree', tree, '-p', target],
             input=b'descendant\n', check=True, capture_output=True).stdout.decode().strip()
 
+        target_digest = verify.git_tree_digest(self.root, target)
+
         def descendant_change(document):
             document['sha'] = descendant
+            document['hashes']['code_sha256'] = target_digest
             for record in document['records']:
                 record['hashes']['sha'] = descendant
+                record['hashes']['code_sha256'] = target_digest
 
         variants = {
             'wrong_check_schema': (lambda d: d['records'][-1].update(check='unit'), {'EVIDENCE_INVALID'}),
@@ -974,6 +978,23 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(r['reason'], 'SCOPE_VIOLATION')
         self.assertEqual(r['findings'][0]['where']['paths'], ['src'])
 
+    def test_bug_fix_stray_ancestor_artifact_is_stale(self):
+        failing_evidence = self._bug_fix_setup()
+        document = json.loads(failing_evidence.read_text())
+        document['records'] = [record for record in document['records']
+                               if record.get('evidence_kind') != 'regression']
+        self.assertTrue(document['records'])
+        stray = self.folder / 'stray-ancestor.json'
+        stray.write_text(json.dumps(document))
+        self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
+        result = verify.run(self.root, self.path, 'full', self.base, self.folder / 'stray-out',
+                            plan_path=self.plan_path, task_id='T-01',
+                            evidence_paths=[failing_evidence, stray])
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'STALE_EVIDENCE')
+        self.assertIn('STALE_EVIDENCE', {finding['code'] for finding in result['findings']})
+
     def test_stale_old_commit_evidence_blocks_feature_and_fast(self):
         self.run_checks()
         old_evidence = self.out / 'evidence.json'
@@ -1011,13 +1032,33 @@ class VerifyTests(unittest.TestCase):
     def test_nonliteral_in_repo_evidence_path_is_not_emitted_in_exclusions(self):
         (self.root / 'dir').mkdir()
         weird = self.root / 'dir' / 'ev*.json'
-        weird.write_text('{}')
+        placeholder = self.root / 'marker.txt'
+        placeholder.write_text('x')
+        self.commit()
+        self.base = verify.head(self.root)
+        self.plan['base'] = self.base
+        measurement = {
+            'version': 1, 'kind': 'measurement', 'check': 'unit', 'sha': self.base,
+            'hashes': {'code_sha256': '1' * 64, 'policy_sha256': '2' * 64,
+                       'runner_sha256': '3' * 64, 'bench_sha256': '4' * 64,
+                       'clean_sha256': None, 'mutants': {'m1': '5' * 64}},
+            'observation': {
+                'clean': {'status': 'PASS', 'exit_code': 0, 'reason': None,
+                          'log': 'clean.log', 'log_sha256': '6' * 64},
+                'results': [{'id': 'm1', 'class': 'logic', 'status': 'KILLED', 'exit_code': 1,
+                             'reason': None, 'log': 'mutant-m1.log', 'log_sha256': '7' * 64}],
+                'counts': {'killed': 1, 'survived': 0, 'invalid': 0}, 'kill_rate': 1.0},
+            'defeater': {'kind': 'measurement_replay_differs', 'check': 'unit', 'expected_kill_rate': 1.0},
+            'min_kill_rate': 0.5, 'status': 'PASS', 'reason': None,
+        }
+        self.assertEqual(evidence.validate_measurement(measurement), [])
+        weird.write_text(json.dumps(measurement))
         self.commit()
         self.base = verify.head(self.root)
         self.plan['base'] = self.base
         r = self.run_checks(evidence=[weird])
         self.assertEqual(r['status'], 'BLOCKED')
-        self.assertEqual(r['reason'], 'EVIDENCE_INVALID')
+        self.assertEqual(r['reason'], 'ORPHANED_EVIDENCE')
         self.assertEqual(r['excluded_paths'], [])
         document = json.loads((self.out / 'evidence.json').read_text())
         self.assertEqual(document['excluded_paths'], [])
@@ -1069,9 +1110,9 @@ class VerifyTests(unittest.TestCase):
         with patch('kit_common.subprocess.Popen', return_value=FakeProcess()), \
                 patch('kit_common.os.killpg', return_value=None):
             result, _ = verify.execute(self.root, item, out)
-        self.assertEqual(result['status'], 'PASS')
-        self.assertEqual(result['exit_code'], 0)
-        self.assertIsNone(result['reason'])
+        self.assertEqual(result['status'], 'FAIL')
+        self.assertEqual(result['exit_code'], 1)
+        self.assertEqual(result['reason'], 'TIMEOUT')
 
     def test_cli_plan_self_acceptance_writes_report(self):
         plan = copy.deepcopy(self.plan)
