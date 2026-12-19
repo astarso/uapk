@@ -110,7 +110,7 @@ A bench is a JSON file resolved relative to the policy directory (for example `.
 
 - `version` is `1`; `target` is a literal repository path replaced in the staged copy.
 - `clean` is optional; when present it replaces `target` for the clean run.
-- `mutants` is required, nonempty (at most 1024), and is a list of objects with unique identifier `id`, identifier `class`, and literal `file`.
+- `mutants` is required, nonempty (at most 1024), and is a list of objects with unique identifier `id`, identifier `class`, and literal `file`. Mutant IDs `acceptance` and `accepted` (case-insensitive) are reserved and rejected because they become measurement hash keys subject to the self-acceptance key scan.
 - `clean` and mutant files are literal paths relative to the bench file, must be regular files without symbolic links, and must resolve inside the policy directory. A schema example is shipped at [`.agents/examples/measure-bench/unit.json`](../examples/measure-bench/unit.json); its check command is fictional and needs project-specific adaptation.
 
 Measure a configured check against planted defects:

@@ -66,8 +66,9 @@ def load_bench(policy_path, measure_config):
     for item in data['mutants']:
         keys(item, 'id class file', 'Bench mutant')
         mid = item['id']
-        require(identifier(mid) and mid not in seen and mid.lower() not in ('acceptance', 'accepted'),
-                'Invalid or duplicate bench mutant ID')
+        require(identifier(mid) and mid not in seen, 'Invalid or duplicate bench mutant ID')
+        require(mid.lower() not in ('acceptance', 'accepted'),
+                f'{mid}: bench mutant ID is reserved (acceptance/accepted)')
         require(identifier(item['class']), f'{mid}: invalid mutant class')
         require(literal_path(item['file']), f'{mid}: invalid mutant file path')
         path = _trusted_file(bench_path.parent / item['file'], policy_dir)

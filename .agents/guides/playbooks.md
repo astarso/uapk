@@ -113,7 +113,7 @@ The bench file lives relative to the policy directory (for example `.agents/benc
 }
 ```
 
-`target` is a literal repository path; `clean` is optional; `mutants` is a nonempty list (at most 1024) of objects with unique `id`, identifier `class`, and literal `file`. Clean and mutant files are relative to the bench file, must be regular files without symlinks, and must stay inside the policy directory. A complete example is shipped in `.agents/examples/measure-bench/`. Run measurement separately:
+`target` is a literal repository path; `clean` is optional; `mutants` is a nonempty list (at most 1024) of objects with unique `id`, identifier `class`, and literal `file`. Mutant IDs `acceptance` and `accepted` (case-insensitive) are reserved and rejected because they become measurement hash keys subject to the self-acceptance key scan. Clean and mutant files are relative to the bench file, must be regular files without symlinks, and must stay inside the policy directory. A complete example is shipped in `.agents/examples/measure-bench/`. Run measurement separately:
 
 ```sh
 python3 .agents/tools/verify.py measure --check unit --out ../measure-unit
