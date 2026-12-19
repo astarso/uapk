@@ -469,8 +469,10 @@ test proves trusted-model hash binding.
   `test_ascii_json_outputs_are_valid_json`,
   `test_strict_markdown_sources_and_context_collision`,
   `test_trace_accepts_fast_and_integrity_reports_rejects_nonpass_duplicates`,
-  and `test_evidence_directory_collision_leaves_no_report` cover the later
-  audit fixes.
+  `test_evidence_directory_collision_leaves_no_report`,
+  `test_replaced_output_directory_leaves_no_fake_report`, and
+  `test_symlink_replaced_output_directory_leaves_no_fake_report` cover the
+  later audit fixes.
 
 Existing tests changed:
 

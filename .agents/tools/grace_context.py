@@ -141,15 +141,17 @@ def group_module_directories(modules):
 
 
 def _inline(value):
-    text = ' '.join(str(value).split())
+    text = ' '.join(str(value).split()).replace('\\', '\\\\')
     text = text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-    for char in ('`', '*', '[', ']'):
+    for char in ('`', '*', '[', ']', '~'):
         text = text.replace(char, '\\' + char)
     return re.sub(r'(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])', r'\\_', text)
 
 
 def _code(value):
-    text = ' '.join(str(value).split()).replace('<', '&lt;').replace('>', '&gt;')
+    text = ' '.join(str(value).split())
+    text = text.replace(CONTEXT_BEGIN, '&lt;!-- GRACE-CONTEXT:BEGIN --&gt;')
+    text = text.replace(CONTEXT_END, '&lt;!-- GRACE-CONTEXT:END --&gt;')
     fence = '`'
     while fence in text:
         fence += '`'

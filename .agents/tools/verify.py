@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -134,6 +135,32 @@ def _publish_atomic(path, data):
         if tmp is not None:
             try:
                 os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def _cleanup_grace_outputs(output, directory):
+    try:
+        info = output.lstat()
+    except OSError:
+        return
+    if stat.S_ISLNK(info.st_mode):
+        try:
+            output.unlink()
+        except OSError:
+            pass
+        return
+    if not stat.S_ISDIR(info.st_mode):
+        return
+    for name in ('report.json', 'grace-trace.json', 'evidence.json'):
+        candidate = output / name
+        try:
+            child = candidate.lstat()
+        except OSError:
+            continue
+        if stat.S_ISLNK(child.st_mode) or stat.S_ISREG(child.st_mode):
+            try:
+                candidate.unlink()
             except OSError:
                 pass
 
@@ -413,145 +440,145 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
                             break
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         report['reason'] = f'RUNNER_ERROR: {exc}'
-    check_output_dir(output, directory)
-    completed = {c['id'] for c in report['checks']}
-    report['checks'].extend(not_run(c, report['reason'] or 'PROFILE_EXCLUDED') for c in checks.values()
-                            if c['id'] not in completed)
-    # A check may modify a previous log. Recompute the hash before trusting it.
-    # The process still needs isolation.
-    for check in report['checks']:
-        if 'log' not in check:
-            continue
-        log = output / check['log']
-        try:
-            stat_entry = log_stats.get(check['id'])
-            intact = (stat_entry is not None and not log.is_symlink() and
-                      os.path.samestat(stat_entry, log.lstat()) and
-                      digest_file(log) == check['log_sha256'])
-        except (OSError, ValueError, TypeError):
-            intact = False
-        if not intact:
-            report['status'] = 'BLOCKED'
-            report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
-            check['evidence_integrity'] = 'FAIL'
+    try:
+        check_output_dir(output, directory)
+        completed = {c['id'] for c in report['checks']}
+        report['checks'].extend(not_run(c, report['reason'] or 'PROFILE_EXCLUDED') for c in checks.values()
+                                if c['id'] not in completed)
+        # A check may modify a previous log. Recompute the hash before trusting it.
+        # The process still needs isolation.
+        for check in report['checks']:
+            if 'log' not in check:
+                continue
+            log = output / check['log']
+            try:
+                stat_entry = log_stats.get(check['id'])
+                intact = (stat_entry is not None and not log.is_symlink() and
+                          os.path.samestat(stat_entry, log.lstat()) and
+                          digest_file(log) == check['log_sha256'])
+            except (OSError, ValueError, TypeError):
+                intact = False
+            if not intact:
+                report['status'] = 'BLOCKED'
+                report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
+                check['evidence_integrity'] = 'FAIL'
 
-    ancestor_rules = ([(rule.kind, rule.outcome) for rule in playbook.required_evidence
-                       if rule.subject == 'ancestor'] if profile == 'full' else [])
+        ancestor_rules = ([(rule.kind, rule.outcome) for rule in playbook.required_evidence
+                           if rule.subject == 'ancestor'] if profile == 'full' else [])
 
-    def acceptable_ancestor(artifact):
-        if not ancestor_rules or not isinstance(artifact, dict):
-            return False
-        records = artifact.get('records', [])
-        eligible = any(isinstance(record, dict) and
-                       any(record.get('evidence_kind') == kind and record.get('status') == outcome
-                           for kind, outcome in ancestor_rules)
-                       for record in records)
-        return eligible and valid_ancestor(artifact)
+        def acceptable_ancestor(artifact):
+            if not ancestor_rules or not isinstance(artifact, dict):
+                return False
+            records = artifact.get('records', [])
+            eligible = any(isinstance(record, dict) and
+                           any(record.get('evidence_kind') == kind and record.get('status') == outcome
+                               for kind, outcome in ancestor_rules)
+                           for record in records)
+            return eligible and valid_ancestor(artifact)
 
-    for path, artifact, raw_hash, kind in supplied_valid:
-        if kind == 'run':
-            drift = evidence.drift_findings(artifact, policy, current_hashes,
-                                            acceptable_ancestor if ancestor_rules else None)
-            gate_findings.extend(drift)
-            if ancestor_rules and not drift and acceptable_ancestor(artifact):
-                ancestor_records.extend(artifact['records'])
-        else:
-            drift = evidence.measurement_drift_findings(artifact, policy, current_hashes, benches)
-            gate_findings.extend(drift)
-            measurement_inputs.append((artifact, raw_hash))
-            measurement_refs.append({
-                'check': artifact['check'], 'artifact_sha256': raw_hash,
-                'status': artifact['status'], 'min_kill_rate': artifact['min_kill_rate'],
-                'kill_rate': artifact['observation']['kill_rate'],
-            })
+        for path, artifact, raw_hash, kind in supplied_valid:
+            if kind == 'run':
+                drift = evidence.drift_findings(artifact, policy, current_hashes,
+                                                acceptable_ancestor if ancestor_rules else None)
+                gate_findings.extend(drift)
+                if ancestor_rules and not drift and acceptable_ancestor(artifact):
+                    ancestor_records.extend(artifact['records'])
+            else:
+                drift = evidence.measurement_drift_findings(artifact, policy, current_hashes, benches)
+                gate_findings.extend(drift)
+                measurement_inputs.append((artifact, raw_hash))
+                measurement_refs.append({
+                    'check': artifact['check'], 'artifact_sha256': raw_hash,
+                    'status': artifact['status'], 'min_kill_rate': artifact['min_kill_rate'],
+                    'kill_rate': artifact['observation']['kill_rate'],
+                })
 
-    if record_collection and not report['reason']:
-        if profile == 'full':
-            gate_findings.extend(playbooks.check_required_evidence(playbook, records, ancestor_records))
-        gate_findings.extend(evidence.coverage_findings(policy, records, profile))
-        gate_findings.extend(evidence.validate_measurements_for_policy(
-            policy, measurement_inputs, current_hashes, benches, profile))
+        if record_collection and not report['reason']:
+            if profile == 'full':
+                gate_findings.extend(playbooks.check_required_evidence(playbook, records, ancestor_records))
+            gate_findings.extend(evidence.coverage_findings(policy, records, profile))
+            gate_findings.extend(evidence.validate_measurements_for_policy(
+                policy, measurement_inputs, current_hashes, benches, profile))
 
-    report['findings'].extend(item.as_dict() for item in gate_findings)
-    if not report['reason']:
-        statuses = {c['status'] for c in report['checks']}
-        if 'FAIL' in statuses:
-            report['status'] = 'FAIL'
-            if gate_findings:
+        report['findings'].extend(item.as_dict() for item in gate_findings)
+        if not report['reason']:
+            statuses = {c['status'] for c in report['checks']}
+            if 'FAIL' in statuses:
+                report['status'] = 'FAIL'
+                if gate_findings:
+                    report['reason'] = gate_findings[0].code
+            elif 'BLOCKED' in statuses:
+                report['status'] = 'BLOCKED'
+                report['reason'] = gate_findings[0].code if gate_findings else 'CHECK_BLOCKED'
+            elif gate_findings:
+                report['status'] = 'BLOCKED'
                 report['reason'] = gate_findings[0].code
-        elif 'BLOCKED' in statuses:
-            report['status'] = 'BLOCKED'
-            report['reason'] = gate_findings[0].code if gate_findings else 'CHECK_BLOCKED'
-        elif gate_findings:
-            report['status'] = 'BLOCKED'
-            report['reason'] = gate_findings[0].code
-        else:
-            report['status'] = 'PASS'
+            else:
+                report['status'] = 'PASS'
 
-    if grace is None:
-        if record_collection:
+        if grace is None:
+            if record_collection:
+                check_output_dir(output, directory)
+                document = evidence.build_run_evidence(task_id, playbook, base, target,
+                                                       {'code_sha256': code_sha256,
+                                                        'policy_sha256': policy_hash,
+                                                        'runner_sha256': runner_sha256},
+                                                       records, measurement_refs, excluded_paths=excludes)
+                with (output / 'evidence.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
+                    json.dump(document, f, ensure_ascii=False, indent=2)
+                    f.write('\n')
+                report['evidence_sha256'] = digest_file(output / 'evidence.json')
+            report['finished_at'] = utc()
             check_output_dir(output, directory)
-            document = evidence.build_run_evidence(task_id, playbook, base, target,
-                                                   {'code_sha256': code_sha256,
-                                                    'policy_sha256': policy_hash,
-                                                    'runner_sha256': runner_sha256},
-                                                   records, measurement_refs, excluded_paths=excludes)
-            with (output / 'evidence.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
-                json.dump(document, f, ensure_ascii=False, indent=2)
-                f.write('\n')
-            report['evidence_sha256'] = digest_file(output / 'evidence.json')
-        report['finished_at'] = utc()
-        check_output_dir(output, directory)
-        report_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode(
-            'utf-8', 'backslashreplace')
-        with (output / 'report.json').open('xb') as stream:
-            stream.write(report_bytes)
-        check_output_dir(output, directory)
+            report_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode(
+                'utf-8', 'backslashreplace')
+            with (output / 'report.json').open('xb') as stream:
+                stream.write(report_bytes)
+            check_output_dir(output, directory)
+            return report
+
+        try:
+            evidence_document = None
+            evidence_bytes = None
+            if record_collection:
+                check_output_dir(output, directory)
+                document = evidence.build_run_evidence(task_id, playbook, base, target,
+                                                       {'code_sha256': code_sha256,
+                                                        'policy_sha256': policy_hash,
+                                                        'runner_sha256': runner_sha256},
+                                                       records, measurement_refs, excluded_paths=excludes)
+                evidence_document = document
+                evidence_bytes = (json.dumps(document, ensure_ascii=False, indent=2) + '\n').encode(
+                    'utf-8', 'backslashreplace')
+                report['evidence_sha256'] = sha256_bytes(evidence_bytes)
+            report['finished_at'] = utc()
+            check_output_dir(output, directory)
+            report_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode(
+                'utf-8', 'backslashreplace')
+            report_digest = sha256_bytes(report_bytes)
+            trace = grace_model.build_trace(
+                grace, policy, grace_modules, grace_graph, target,
+                report=report, evidence=evidence_document,
+                report_sha256=report_digest,
+                evidence_sha256=report.get('evidence_sha256'))
+            trace_bytes = (json.dumps(trace, ensure_ascii=False, indent=2) + '\n').encode(
+                'utf-8', 'backslashreplace')
+            if evidence_bytes is not None:
+                _publish_atomic(output / 'evidence.json', evidence_bytes)
+                check_output_dir(output, directory)
+            _publish_atomic(output / 'grace-trace.json', trace_bytes)
+            check_output_dir(output, directory)
+            _publish_atomic(output / 'report.json', report_bytes)
+            check_output_dir(output, directory)
+        except BaseException:
+            _cleanup_grace_outputs(output, directory)
+            raise
         return report
 
-    try:
-        evidence_document = None
-        evidence_bytes = None
-        if record_collection:
-            check_output_dir(output, directory)
-            document = evidence.build_run_evidence(task_id, playbook, base, target,
-                                                   {'code_sha256': code_sha256,
-                                                    'policy_sha256': policy_hash,
-                                                    'runner_sha256': runner_sha256},
-                                                   records, measurement_refs, excluded_paths=excludes)
-            evidence_document = document
-            evidence_bytes = (json.dumps(document, ensure_ascii=False, indent=2) + '\n').encode(
-                'utf-8', 'backslashreplace')
-            report['evidence_sha256'] = sha256_bytes(evidence_bytes)
-        report['finished_at'] = utc()
-        check_output_dir(output, directory)
-        report_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode(
-            'utf-8', 'backslashreplace')
-        report_digest = sha256_bytes(report_bytes)
-        trace = grace_model.build_trace(
-            grace, policy, grace_modules, grace_graph, target,
-            report=report, evidence=evidence_document,
-            report_sha256=report_digest,
-            evidence_sha256=report.get('evidence_sha256'))
-        trace_bytes = (json.dumps(trace, ensure_ascii=False, indent=2) + '\n').encode(
-            'utf-8', 'backslashreplace')
-        if evidence_bytes is not None:
-            _publish_atomic(output / 'evidence.json', evidence_bytes)
-            check_output_dir(output, directory)
-        _publish_atomic(output / 'grace-trace.json', trace_bytes)
-        check_output_dir(output, directory)
-        _publish_atomic(output / 'report.json', report_bytes)
-        check_output_dir(output, directory)
     except BaseException:
-        for name in ('report.json', 'grace-trace.json', 'evidence.json'):
-            candidate = output / name
-            try:
-                if candidate.is_symlink() or candidate.is_file():
-                    candidate.unlink()
-            except OSError:
-                pass
+        if grace is not None:
+            _cleanup_grace_outputs(output, directory)
         raise
-    return report
 
 
 def run_measure(root, policy_path, check_id, output):

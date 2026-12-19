@@ -79,7 +79,9 @@ default). Existing text outside the block is preserved byte-for-byte,
 including CRLF line endings; writes are size-checked (4 MiB), sanitized, and
 atomic, and a context filename may not collide with a module source.
 `verify.py run` never writes context files; it blocks stale or missing context
-instead. In `strict` every tracked matching source file must carry a header.
+instead. In `strict` every tracked matching source file must carry a header,
+except tracked files using the configured context basename without a module
+header (context documents).
 In `standard` and `strict` every module directory must have a fresh tracked
 context block. In `light` an absent/unmanaged context is optional, but if a
 managed context block is present in any profile its file must be tracked;
@@ -123,7 +125,7 @@ python3 .agents/tools/grace.py logs summarize --file events.jsonl
 |---|---|
 | `light` | Validate declared JSON, module headers, links, source paths, and present context blocks. Registry/policy sets and requirement coverage are not required to be complete. |
 | `standard` | Above plus registry IDs match policy requirements, every requirement has a module, every machine requirement has a check, scenario, and contract, every contract is used by a scenario, scenario checks are `full` tier, and context is required/fresh. |
-| `strict` | Above plus every requirement source is a `prototype`, every tracked source file under the configured roots/extensions has a header, and context/source checks remain required. |
+| `strict` | Above plus every requirement source is a `prototype`, every tracked source file under the configured roots/extensions has a header (except tracked context documents with the configured basename and no module header), and context/source checks remain required. |
 
 Source anchors starting with `#` match a Markdown heading slug or HTML
 `id`/`name` attribute; other anchors must appear literally in the source file.

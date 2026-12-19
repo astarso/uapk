@@ -1206,6 +1206,52 @@ class GraceTests(unittest.TestCase):
         self.assertFalse((out / 'evidence.json').exists())
         self.assertTrue((out / 'grace-trace.json').is_dir())
 
+    def test_replaced_output_directory_leaves_no_fake_report(self):
+        legit = self.run_verify('legit-for-replacement')
+        self.assertEqual(legit['status'], 'PASS', legit)
+        fake = (self.folder / 'legit-for-replacement' / 'report.json').read_bytes()
+        out = self.folder / 'replacement-attack'
+        script = (
+            'import shutil\n'
+            'from pathlib import Path\n'
+            f'p = Path({str(out)!r})\n'
+            'shutil.rmtree(p)\n'
+            'p.mkdir()\n'
+            f'(p / "report.json").write_bytes({fake!r})\n'
+            'raise SystemExit(1)\n')
+        self.policy['checks'][0]['argv'] = [sys.executable, '-B', '-c', script]
+        self.policy_path.write_text(json.dumps(self.policy))
+        self.refresh_base()
+        with self.assertRaisesRegex(ValueError, 'Evidence directory replaced'):
+            verify.run(self.root, self.policy_path, 'full', self.base, out,
+                       plan_path=self.plan_path, task_id='T-01')
+        self.assertFalse((out / 'report.json').exists())
+        self.assertFalse((out / 'evidence.json').exists())
+        self.assertFalse((out / 'grace-trace.json').exists())
+
+    def test_symlink_replaced_output_directory_leaves_no_fake_report(self):
+        legit = self.run_verify('legit-for-symlink-replacement')
+        self.assertEqual(legit['status'], 'PASS', legit)
+        fake = (self.folder / 'legit-for-symlink-replacement' / 'report.json').read_bytes()
+        out = self.folder / 'symlink-replacement-attack'
+        moved = self.folder / 'moved-output'
+        script = (
+            'from pathlib import Path\n'
+            f'p = Path({str(out)!r})\n'
+            f'q = Path({str(moved)!r})\n'
+            'p.rename(q)\n'
+            'p.symlink_to(q)\n'
+            f'(q / "report.json").write_bytes({fake!r})\n'
+            'raise SystemExit(1)\n')
+        self.policy['checks'][0]['argv'] = [sys.executable, '-B', '-c', script]
+        self.policy_path.write_text(json.dumps(self.policy))
+        self.refresh_base()
+        with self.assertRaisesRegex(ValueError, 'Evidence directory replaced'):
+            verify.run(self.root, self.policy_path, 'full', self.base, out,
+                       plan_path=self.plan_path, task_id='T-01')
+        self.assertFalse(out.is_symlink())
+        self.assertFalse((out / 'report.json').exists())
+
     def test_evidence_directory_collision_leaves_no_report(self):
         out = self.folder / 'evidence-dir-attack'
         legit = self.run_verify('legit-for-evidence-dir')
@@ -1360,7 +1406,12 @@ class GraceTests(unittest.TestCase):
         self.assertNotIn('\nINJECTED', block)
         self.assertNotIn('```', block)
         self.assertEqual(grace_context._code('back`tick'), '``back`tick``')
+        self.assertEqual(grace_context._code('k<'), '`k<`')
         self.assertIn('&lt;b&gt;', block)
+        self.assertEqual(grace_context._inline(r'\[label\](https://evil.example)'),
+                         r'\\\[label\\\](https://evil.example)')
+        self.assertEqual(grace_context._inline(r'\*em\*'), r'\\\*em\\\*')
+        self.assertEqual(grace_context._inline('~~strike~~'), r'\~\~strike\~\~')
         self.assertIn('`shop_x`', block)
         self.assertIn('`src/evil INJECTED LINE.py`', block)
         self.assertIn('`unit_test`', block)

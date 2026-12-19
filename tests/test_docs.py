@@ -102,6 +102,13 @@ class DocsTests(unittest.TestCase):
         _, errors = adr.check(ROOT / 'docs/adr')
         self.assertEqual(errors, [])
 
+    def test_grace_strict_context_exception_documented(self):
+        guide = (ROOT / '.agents/guides/grace.md').read_text(encoding='utf-8')
+        architecture = (ROOT / 'docs/plans/grace7-flex/02-architecture.md').read_text(
+            encoding='utf-8')
+        self.assertIn('context documents', guide)
+        self.assertIn('context documents', architecture)
+
     def test_grace_examples_validate_structurally(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

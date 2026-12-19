@@ -62,7 +62,7 @@ CLI override.
 | Every machine requirement has scenario + contract | no | yes | yes |
 | Every contract referenced by a scenario; scenario check is full-tier | no | yes | yes |
 | Every requirement has a prototype source | no | no | yes |
-| Every tracked source under configured roots/extensions has one valid module header | no | no | yes |
+| Every tracked source under configured roots/extensions has one valid module header (tracked context documents with the configured basename and no module header excepted) | no | no | yes |
 
 ## Endpoints
 
