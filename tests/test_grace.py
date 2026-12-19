@@ -1337,6 +1337,46 @@ class GraceTests(unittest.TestCase):
         finally:
             self.folder.chmod(original_mode)
 
+    def test_cleanup_replaced_unreadable_parent_and_inspect_failure(self):
+        parent = self.folder / 'cleanup-parent-replaced'
+        parent.mkdir()
+        out = parent / 'out'
+        out.mkdir()
+        directory = out.stat()
+        old_parent = parent.stat()
+        moved_parent = self.folder / 'cleanup-parent-moved'
+        parent.rename(moved_parent)
+        parent.mkdir()
+        fake_dir = self.folder / 'cleanup-parent-fake'
+        fake_dir.mkdir()
+        (fake_dir / 'report.json').write_text('{"status": "PASS"}')
+        out.symlink_to(fake_dir)
+        parent.chmod(0o000)
+        try:
+            verify._cleanup_grace_outputs(out, directory, parent_mode=0o700,
+                                          parent_directory=old_parent)
+            self.assertEqual(stat.S_IMODE(parent.stat().st_mode), 0o000)
+        finally:
+            parent.chmod(0o700)
+        self.assertFalse(out.is_symlink())
+        self.assertFalse((out / 'report.json').exists())
+        inspect_parent = self.folder / 'cleanup-parent-inspect'
+        inspect_out = inspect_parent / 'out'
+        inspect_out.mkdir(parents=True)
+        (inspect_out / 'report.json').write_text('{"status": "PASS"}')
+        inspect_directory = inspect_out.stat()
+        inspect_info = inspect_parent.stat()
+        inspect_mode = stat.S_IMODE(inspect_info.st_mode)
+        inspect_parent.chmod(0o000)
+        try:
+            with patch.object(verify.os, 'chmod', side_effect=PermissionError('denied')):
+                with self.assertRaisesRegex(RuntimeError, 'Cannot inspect GRACE output path'):
+                    verify._cleanup_grace_outputs(
+                        inspect_out, inspect_directory, parent_mode=inspect_mode,
+                        parent_directory=inspect_info)
+        finally:
+            inspect_parent.chmod(inspect_mode)
+
     def test_evidence_directory_collision_leaves_no_report(self):
         out = self.folder / 'evidence-dir-attack'
         legit = self.run_verify('legit-for-evidence-dir')

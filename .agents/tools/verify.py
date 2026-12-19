@@ -215,29 +215,36 @@ def _remove_output_entry(path, parent_mode=None):
 
 
 def _prepare_parent_access(output, parent_mode, parent_directory):
-    if parent_mode is None:
-        return False
     parent = output.parent
     try:
         info = parent.lstat()
     except OSError:
-        return False
+        return None
     if not stat.S_ISDIR(info.st_mode):
-        return False
-    if parent_directory is not None and not os.path.samestat(parent_directory, info):
-        return False
-    try:
-        os.chmod(parent, parent_mode | stat.S_IRWXU)
-        return True
-    except OSError:
-        return False
+        return None
+    current_mode = stat.S_IMODE(info.st_mode)
+    if parent_directory is None or os.path.samestat(parent_directory, info):
+        restore_mode = parent_mode if parent_mode is not None else current_mode
+    else:
+        if getattr(os, 'geteuid', lambda: -1)() != info.st_uid:
+            return None
+        restore_mode = current_mode
+    desired = restore_mode | stat.S_IRWXU
+    if current_mode != desired:
+        try:
+            os.chmod(parent, desired)
+        except OSError:
+            return None
+    return restore_mode, info
 
 
 def _cleanup_grace_outputs_inner(output, directory, parent_mode):
     try:
         info = output.lstat()
-    except OSError:
+    except FileNotFoundError:
         return
+    except OSError as exc:
+        raise RuntimeError('Cannot inspect GRACE output path') from exc
     if stat.S_ISLNK(info.st_mode) or stat.S_ISREG(info.st_mode):
         _remove_output_entry(output, parent_mode)
         return
@@ -295,12 +302,13 @@ def _cleanup_grace_outputs(output, directory, parent_mode=None, parent_directory
     try:
         _cleanup_grace_outputs_inner(output, directory, parent_mode)
     finally:
-        if prepared:
+        if prepared is not None:
+            restore_mode, info = prepared
             parent = output.parent
             try:
-                info = parent.lstat()
-                if parent_directory is None or os.path.samestat(parent_directory, info):
-                    os.chmod(parent, parent_mode)
+                current = parent.lstat()
+                if os.path.samestat(info, current):
+                    os.chmod(parent, restore_mode)
             except (OSError, TypeError):
                 pass
 
