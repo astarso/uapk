@@ -470,8 +470,9 @@ test proves trusted-model hash binding.
   `test_strict_markdown_sources_and_context_collision`,
   `test_trace_accepts_fast_and_integrity_reports_rejects_nonpass_duplicates`,
   `test_evidence_directory_collision_leaves_no_report`,
-  `test_replaced_output_directory_leaves_no_fake_report`, and
-  `test_symlink_replaced_output_directory_leaves_no_fake_report` cover the
+  `test_replaced_output_directory_leaves_no_fake_report`,
+  `test_symlink_replaced_output_directory_leaves_no_fake_report`, and
+  `test_readonly_output_directory_cleanup_leaves_no_fake_report` cover the
   later audit fixes.
 
 Existing tests changed:

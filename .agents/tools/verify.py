@@ -139,6 +139,23 @@ def _publish_atomic(path, data):
                 pass
 
 
+def _quarantine_output(output):
+    parent = output.parent
+    try:
+        container = Path(tempfile.mkdtemp(prefix='.grace-blocked-', dir=str(parent)))
+    except OSError:
+        return False
+    try:
+        os.rename(output, container / 'blocked')
+        return True
+    except OSError:
+        try:
+            container.rmdir()
+        except OSError:
+            pass
+        return False
+
+
 def _cleanup_grace_outputs(output, directory):
     try:
         info = output.lstat()
@@ -148,21 +165,61 @@ def _cleanup_grace_outputs(output, directory):
         try:
             output.unlink()
         except OSError:
-            pass
+            _quarantine_output(output)
+        return
+    if stat.S_ISREG(info.st_mode):
+        try:
+            output.unlink()
+        except OSError:
+            _quarantine_output(output)
         return
     if not stat.S_ISDIR(info.st_mode):
         return
+    try:
+        fallback_mode = stat.S_IMODE(directory.st_mode)
+    except (AttributeError, TypeError):
+        fallback_mode = 0o700
+    desired = (fallback_mode | stat.S_IRWXU) if os.path.samestat(directory, info) else (
+        stat.S_IMODE(info.st_mode) | stat.S_IRWXU)
+    try:
+        os.chmod(output, desired)
+    except OSError:
+        pass
+    failed = False
     for name in ('report.json', 'grace-trace.json', 'evidence.json'):
         candidate = output / name
         try:
             child = candidate.lstat()
+        except FileNotFoundError:
+            continue
         except OSError:
+            failed = True
             continue
         if stat.S_ISLNK(child.st_mode) or stat.S_ISREG(child.st_mode):
             try:
                 candidate.unlink()
             except OSError:
-                pass
+                failed = True
+    if failed:
+        leftovers = []
+        for name in ('report.json', 'grace-trace.json', 'evidence.json'):
+            candidate = output / name
+            try:
+                child = candidate.lstat()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                leftovers.append(candidate)
+                continue
+            if stat.S_ISLNK(child.st_mode) or stat.S_ISREG(child.st_mode):
+                leftovers.append(candidate)
+        if leftovers:
+            if not _quarantine_output(output):
+                try:
+                    os.chmod(output, 0)
+                except OSError:
+                    pass
+                raise RuntimeError('Cannot clean up GRACE output files')
 
 
 def _write_blocked_report(root, output, profile, base, policy_hash, finding, *, task_id=None,
