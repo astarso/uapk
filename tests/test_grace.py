@@ -61,6 +61,13 @@ class GraceTests(unittest.TestCase):
             'VALUE = "good"\n')
         (self.root / 'scripts').mkdir()
         self.write_e2e_script()
+        bench_dir = self.root / '.agents' / 'bench' / 'mutants'
+        bench_dir.mkdir(parents=True)
+        (self.root / '.agents' / 'bench' / 'unit.json').write_text(json.dumps({
+            'version': 1, 'target': 'src/value.py',
+            'mutants': [{'id': 'm1', 'class': 'logic', 'file': 'mutants/m1.py'}],
+        }))
+        (bench_dir / 'm1.py').write_text('VALUE = "bad"\n')
         (self.root / '.agents' / 'grace').mkdir(parents=True)
         shutil.copytree(KIT_ROOT / '.agents' / 'playbooks', self.root / '.agents' / 'playbooks')
         self.write_grace_files()
@@ -482,6 +489,71 @@ class GraceTests(unittest.TestCase):
         result = self.run_verify('broken-scenario')
         self.assertEqual(result['status'], 'BLOCKED')
         self.assertEqual(result['reason'], 'GRACE_GRAPH_INVALID')
+
+    def test_measure_and_replay_use_trusted_grace_digest(self):
+        self.policy['checks'][0]['argv'] = [
+            sys.executable, '-B', '-c',
+            "from pathlib import Path; raise SystemExit('VALUE = \"good\"' not in Path('src/value.py').read_text())",
+        ]
+        self.policy['checks'][0]['measure'] = {'bench': 'bench/unit.json', 'min_kill_rate': 0.75}
+        self.policy_path.write_text(json.dumps(self.policy))
+        self.refresh_base()
+        trusted = self.folder / 'trusted'
+        shutil.copytree(self.root / '.agents', trusted)
+        artifact = verify.run_measure(self.root, trusted / 'verification.json', 'unit',
+                                      self.folder / 'measure')
+        self.assertEqual(artifact['status'], 'PASS')
+        measurement_path = self.folder / 'measure' / 'measurement.json'
+        run = verify.run(self.root, trusted / 'verification.json', 'full', self.base,
+                         self.folder / 'trusted-run', plan_path=self.plan_path, task_id='T-01',
+                         evidence_paths=[measurement_path])
+        self.assertEqual(run['status'], 'PASS', run)
+        requirements = trusted / 'grace' / 'requirements.json'
+        data = json.loads(requirements.read_text())
+        data['requirements'][0]['statement'] = 'Changed trusted requirement.'
+        requirements.write_text(json.dumps(data))
+        stale_replay = verify.run_replay(self.root, trusted / 'verification.json',
+                                         self.folder / 'trusted-run' / 'evidence.json',
+                                         self.folder / 'trusted-replay')
+        self.assertEqual(stale_replay['status'], 'BLOCKED')
+        self.assertEqual(stale_replay['reason'], 'STALE_EVIDENCE')
+        stale_run = verify.run(self.root, trusted / 'verification.json', 'full', self.base,
+                               self.folder / 'trusted-run-stale', plan_path=self.plan_path,
+                               task_id='T-01', evidence_paths=[measurement_path])
+        self.assertEqual(stale_run['status'], 'BLOCKED')
+        self.assertEqual(stale_run['reason'], 'STALE_EVIDENCE')
+
+    def test_replay_revalidates_scenario_semantics(self):
+        external = self.folder / 'external_total.txt'
+        external.write_text('120')
+        (self.root / 'scripts' / 'e2e_checkout.py').write_text(
+            'import json\n'
+            'from pathlib import Path\n'
+            f'total = int(Path({str(external)!r}).read_text())\n'
+            'events = [\n'
+            '    {"version": 1, "timestamp": "2026-12-19T00:00:00+00:00", "level": "info",\n'
+            '     "event": "checkout.started",\n'
+            '     "classifiers": {"domain": "billing", "aggregate": "checkout",\n'
+            '                     "action": "started", "outcome": "success"},\n'
+            '     "data": {"cart": "c1"}},\n'
+            '    {"version": 1, "timestamp": "2026-12-19T00:00:00+00:00", "level": "info",\n'
+            '     "event": "checkout.computed",\n'
+            '     "classifiers": {"domain": "billing", "aggregate": "checkout",\n'
+            '                     "action": "computed", "outcome": "success"},\n'
+            '     "data": {"total": total, "currency": "RUB"}},\n'
+            ']\n'
+            'for event in events:\n'
+            '    print(json.dumps(event))\n')
+        self.commit()
+        run = self.run_verify('semantic-pass')
+        self.assertEqual(run['status'], 'PASS', run)
+        external.write_text('130')
+        replay = verify.run_replay(self.root, self.policy_path,
+                                   self.folder / 'semantic-pass' / 'evidence.json',
+                                   self.folder / 'semantic-replay')
+        self.assertEqual(replay['status'], 'BLOCKED')
+        self.assertEqual(replay['reason'], 'GRACE_CONTRACT_FAILED')
+        self.assertIn('GRACE_CONTRACT_FAILED', {item['code'] for item in replay['findings']})
 
     def test_context_write_preserves_user_content_and_is_idempotent(self):
         context_path = self.root / 'src' / 'AGENTS.md'

@@ -212,7 +212,7 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     directory = output.stat()
     log_stats = {}
-    runner_sha256 = runner_digest(TOOLS_DIR, RUNTIME_MODULES)
+    runner_sha256 = grace_model.effective_runner_digest(TOOLS_DIR, policy_path, grace)
     code_sha256 = git_tree_digest(root, target, excludes)
     report = {'version': REPORT_VERSION, 'scope': 'machine-checks-only', 'profile': profile, 'sha': target,
               'base': base, 'code_sha256': code_sha256, 'policy_sha256': policy_hash,
@@ -275,7 +275,7 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         try:
             if sha256_bytes(read_config(policy_path)) != policy_hash:
                 return False
-            if runner_digest(TOOLS_DIR, RUNTIME_MODULES) != runner_sha256:
+            if grace_model.effective_runner_digest(TOOLS_DIR, policy_path) != runner_sha256:
                 return False
             if sha256_bytes(read_config(playbook_file)) != playbook.sha256:
                 return False
@@ -460,6 +460,7 @@ def run_measure(root, policy_path, check_id, output):
     root, output = validate_output(root, output)
     policy, _ = load(policy_path)
     _, checks = validate(policy)
+    grace = grace_model.load_trusted_model(policy_path)
     require(identifier(check_id), 'Invalid check ID')
     require(check_id in checks, f'Unknown check: {check_id}')
     check = checks[check_id]
@@ -467,7 +468,7 @@ def run_measure(root, policy_path, check_id, output):
     require(clean(root), 'DIRTY_WORKTREE')
     target = head(root)
     require(SHA.fullmatch(target), 'Invalid HEAD')
-    runner_sha256 = runner_digest(TOOLS_DIR, RUNTIME_MODULES)
+    runner_sha256 = grace_model.effective_runner_digest(TOOLS_DIR, policy_path, grace)
     measure.load_bench(policy_path, check['measure'])
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     directory = output.stat()
@@ -484,12 +485,14 @@ def run_replay(root, policy_path, evidence_path, output):
     policy, policy_hash = load(policy_path)
     validate(policy)
     catalog = playbooks.validate_playbook_dir(policy_path.parent / 'playbooks')
+    grace = grace_model.load_trusted_model(policy_path)
     target = head(root)
     require(SHA.fullmatch(target), 'Invalid HEAD')
-    runner_sha256 = runner_digest(TOOLS_DIR, RUNTIME_MODULES)
+    runner_sha256 = grace_model.effective_runner_digest(TOOLS_DIR, policy_path, grace)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     return replay.replay_evidence(root, policy_path, evidence_path, output, runner_sha256,
-                                  policy=policy, policy_hash=policy_hash, catalog=catalog, target=target)
+                                  policy=policy, policy_hash=policy_hash, catalog=catalog,
+                                  target=target, grace=grace)
 
 
 def review(report_path, decision_path, output, root=None):

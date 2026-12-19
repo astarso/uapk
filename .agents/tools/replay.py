@@ -6,18 +6,19 @@ from pathlib import Path
 import subprocess
 
 from kit_common import (Finding, RUNTIME_MODULES, SHA, check_output_dir, clean, digest_file, execute, git,
-                        git_blob_raw, git_tree_digest, head, load, read_config, require, runner_digest,
+                        git_blob_raw, git_tree_digest, head, load, read_config, require,
                         sha256_bytes, utc)
 
 # Replay validates artifact shapes before touching checks; malformed input is blocked, never a crash.
 import evidence
+import grace_model
 import playbooks
 
 REPLAY_VERSION = 1
 
 
 def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
-                    policy=None, policy_hash=None, catalog=None, target=None):
+                    policy=None, policy_hash=None, catalog=None, target=None, grace=None):
     root, policy_path, evidence_path, output = map(Path, (root, policy_path, evidence_path, output))
     require(output.is_dir(), f'Expected an existing output directory: {output}')
     directory = output.stat()
@@ -26,6 +27,7 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
         policy, policy_hash = load(policy_path)
         verify.validate(policy)
         catalog = playbooks.validate_playbook_dir(policy_path.parent / 'playbooks')
+        grace = grace_model.load_trusted_model(policy_path)
         target = head(root)
         require(SHA.fullmatch(target), 'Invalid HEAD')
     checks = {item['id']: item for item in policy['checks']}
@@ -100,6 +102,9 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
                 findings.extend(drift)
                 report['hashes'] = {'code_sha256': code_sha256, 'policy_sha256': policy_hash,
                                     'runner_sha256': runner_sha256}
+    if grace is not None and not findings and clean_worktree():
+        grace_findings, _, _ = grace_model.check_static(root, policy, grace)
+        findings.extend(grace_findings)
 
     executed = {}
     run_checks = isinstance(artifact, dict) and loaded_playbook is not None and not findings
@@ -125,9 +130,12 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
                 playbook_same = sha256_bytes(read_config(playbook_file)) == loaded_playbook.sha256
             except (OSError, ValueError):
                 playbook_same = False
-            if (not policy_same or
-                    runner_digest(Path(__file__).resolve().parent, RUNTIME_MODULES) != runner_sha256 or
-                    not playbook_same):
+            try:
+                runner_same = (grace_model.effective_runner_digest(
+                    Path(__file__).resolve().parent, policy_path) == runner_sha256)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                runner_same = False
+            if (not policy_same or not runner_same or not playbook_same):
                 report['reason'] = 'VERIFICATION_INPUT_CHANGED'
                 break
             if not clean_worktree():
@@ -150,6 +158,12 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
                 report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
         except (OSError, ValueError):
             report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
+        if grace is not None and report['reason'] is None:
+            scenario_findings = []
+            for check_id, (result, _log_stat) in executed.items():
+                scenario_findings.extend(grace_model.validate_scenario_result(
+                    grace, check_id, output, result))
+            findings.extend(scenario_findings)
 
     if isinstance(artifact, dict) and isinstance(artifact.get('records'), list):
         mismatch_findings = []

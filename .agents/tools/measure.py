@@ -10,8 +10,9 @@ import subprocess
 import tempfile
 
 from kit_common import (RUNTIME_MODULES, check_output_dir, clean, digest_file, execute, git, git_tree_digest,
-                        head, identifier, keys, literal_path, load, read_config, require, runner_digest,
+                        head, identifier, keys, literal_path, load, read_config, require,
                         sha256_bytes, text_path)
+import grace_model
 
 BENCH_VERSION = 1
 MUTANT_STATUSES = frozenset({'KILLED', 'SURVIVED', 'INVALID'})
@@ -154,7 +155,8 @@ def measure_check(root, policy_path, policy, check_id, output, runner_sha256):
     min_kill_rate = config['min_kill_rate']
     bench = load_bench(policy_path, config)
     policy_hash = sha256_bytes(read_config(policy_path))
-    require(runner_digest(Path(__file__).resolve().parent, RUNTIME_MODULES) == runner_sha256,
+    require(grace_model.effective_runner_digest(Path(__file__).resolve().parent, policy_path,
+                                                modules=RUNTIME_MODULES) == runner_sha256,
             'VERIFICATION_INPUT_CHANGED')
     sha = head(root)
     code_sha256 = git_tree_digest(root, sha)
@@ -168,7 +170,8 @@ def measure_check(root, policy_path, policy, check_id, output, runner_sha256):
                 return 'WORKTREE_CHANGED'
             if sha256_bytes(read_config(policy_path)) != policy_hash:
                 return 'VERIFICATION_INPUT_CHANGED'
-            if runner_digest(Path(__file__).resolve().parent, RUNTIME_MODULES) != runner_sha256:
+            if grace_model.effective_runner_digest(Path(__file__).resolve().parent,
+                                                   policy_path) != runner_sha256:
                 return 'VERIFICATION_INPUT_CHANGED'
             current = load_bench(policy_path, config)
             if current.sha256 != bench.sha256 or current.clean_sha256 != bench.clean_sha256:
