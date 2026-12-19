@@ -44,15 +44,26 @@ def _valid_commit_sha(value):
 def find_acceptance_keys(value, path='$'):
     stack = []
 
-    def push(container, where):
+    def push(container, segment):
         if isinstance(container, dict):
-            stack.append(('dict', container, iter(container.items()), where))
+            stack.append(('dict', iter(container.items()), segment))
         elif isinstance(container, list):
-            stack.append(('list', container, enumerate(container), where))
+            stack.append(('list', enumerate(container), segment))
 
-    push(value, path)
+    if not isinstance(value, (dict, list)):
+        return None
+    push(value, None)
+
+    def current_path(extra=None):
+        chunks = [path]
+        for _kind, _iterator, segment in stack[1:]:
+            chunks.append(f'.{segment[1]}' if segment[0] == 'dict' else f'[{segment[1]}]')
+        if extra is not None:
+            chunks.append(extra)
+        return ''.join(chunks)
+
     while stack:
-        kind, _container, iterator, where = stack[-1]
+        kind, iterator, _segment = stack[-1]
         try:
             item = next(iterator)
         except StopIteration:
@@ -60,18 +71,16 @@ def find_acceptance_keys(value, path='$'):
             continue
         if kind == 'dict':
             key, child = item
-            child_path = f'{where}.{key}'
             if isinstance(key, str) and key.lower() in FORBIDDEN_KEYS:
+                child_path = current_path(f'.{key}')
                 return Finding('SELF_ACCEPTANCE_FORBIDDEN',
                                f'Agent-controlled input must not declare acceptance: {child_path}',
                                {'path': child_path})
         else:
-            _index, child = item
-            child_path = None
+            index, child = item
         if isinstance(child, (dict, list)):
-            if child_path is None:
-                child_path = f'{where}[{_index}]'
-            push(child, child_path)
+            segment = ('dict', key) if kind == 'dict' else ('list', index)
+            push(child, segment)
     return None
 
 

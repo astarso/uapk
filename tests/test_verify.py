@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tracemalloc
 import unittest
 from unittest.mock import patch
 import evidence
@@ -1162,7 +1163,25 @@ class VerifyTests(unittest.TestCase):
             nested = {'k': nested}
         finding = evidence.find_acceptance_keys(nested)
         self.assertIsNotNone(finding)
+        expected = '$' + '.k' * 5000 + '.accepted'
+        self.assertEqual(finding.where['path'], expected)
+        self.assertIn(expected, finding.message)
+        lists = {'accepted': 'yes'}
+        for _ in range(10):
+            lists = [lists]
+        self.assertEqual(evidence.find_acceptance_keys(lists).where['path'],
+                         '$' + '[0]' * 10 + '.accepted')
         self.assertIsNone(evidence.find_acceptance_keys([0] * 200000))
+        deep_clear = {'leaf': 1}
+        for _ in range(1500):
+            deep_clear = {'k' * 100: deep_clear}
+        tracemalloc.start()
+        try:
+            self.assertIsNone(evidence.find_acceptance_keys(deep_clear))
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 16 * 1024 * 1024)
 
     def test_ascii_stdout_does_not_change_exit_status(self):
         self.path.write_text(json.dumps(self.p))

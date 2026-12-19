@@ -292,8 +292,11 @@ invalid; `workplan.py` 0 OK / 1 CONFLICT / 2 BLOCKED.
   stream-aware `display` escape characters the output stream cannot encode
   without changing command exit status.
 - `evidence.find_acceptance_keys` walks containers with an explicit iterator
-  stack instead of recursion or prebuilt child lists: deep nesting cannot raise
-  `RecursionError`, and wide containers keep memory linear in nesting depth.
+  stack instead of recursion or prebuilt child lists. Frames keep only a
+  reference to the parent key or list index, and the formatted path is built
+  only when a forbidden key is found, so deep or wide nesting cannot raise
+  `RecursionError` or retain cumulative path strings; memory is linear in
+  nesting depth.
 - `playbooks._load_file` converts JSON `RecursionError` into
   `ValueError('JSON nesting is too deep')`, matching `kit_common.load`.
 - Measurement provenance in `verify.run` requires `sha` to resolve to an
@@ -391,6 +394,9 @@ timeouts, dirty/untracked, file modifications, symlink cwd). New tests:
 - `test_install_copies_runtime_modules_playbooks_principles` — installed tree
   includes new tools, playbooks, guide, principles; manifest verifies; draft
   validate returns 2.
+- `test_documented_cli_commands_do_not_write_bytecode` — running `adr.py`,
+  `verify.py`, and `workplan.py` without `-B` in an installed project leaves
+  no `__pycache__` or `.pyc` files.
 - `test_unicode_policy_cwd_in_ascii_locale` and
   `test_unicode_bench_path_in_ascii_locale` — UTF-8 `cwd` and bench paths work
   under a C locale; `test_ascii_stdout_success_keeps_exit_codes` and
@@ -446,7 +452,9 @@ timeouts, dirty/untracked, file modifications, symlink cwd). New tests:
   existing older-ancestor measurement SHAs with a mismatched full tree digest
   are rejected with `EVIDENCE_INVALID`.
 - `test_find_acceptance_keys_handles_deep_and_wide` — deep and wide structures
-  are scanned iteratively without recursion or per-child path allocation.
+  are scanned iteratively without recursion or retained per-child path lists;
+  reconstructed dict/list paths are checked, and a no-finding deep chain with
+  long keys stays within a bounded `tracemalloc` peak.
 - `test_feature_requires_acceptance_pass` — feature plan without PASS
   `acceptance` check blocked; with it passes.
 - `test_refactoring_requires_behavior_pin_and_equivalence` — missing either

@@ -162,9 +162,11 @@ mutant, then runs the check command.
   acceptance. Valid measurement with `kill_rate >= min_kill_rate` is `PASS`;
   below threshold is `FAIL` with `LOW_KILL_RATE`.
 - The artifact records the generation commit in `sha` and its full Git tree
-  digest in `hashes.code_sha256`; `full` rejects an artifact whose `sha` does
-  not resolve to an existing target-or-ancestor commit with that tree digest
-  (`EVIDENCE_INVALID`).
+  digest in `hashes.code_sha256`; every supplied artifact is validated in both
+  profiles and rejected with `EVIDENCE_INVALID` if its `sha` does not resolve
+  to an existing target-or-ancestor commit with that tree digest. `full`
+  additionally requires a fresh `PASS` measurement for each measure-configured
+  check.
 
 ### Run evidence artifact
 
@@ -295,10 +297,11 @@ documented.
      playbook. The ancestor exemption applies only in `full` when the selected
      playbook declares ancestor-subject rules and the artifact contains
      matching ancestor evidence; otherwise an older-commit artifact is stale.
-     Measurement artifacts must match current code tree/policy/runner/bench/
-     clean/mutant hashes, and their recorded generation `sha` must resolve to
-     an existing target-or-ancestor commit whose full tree digest equals the
-     recorded `hashes.code_sha256` (otherwise `EVIDENCE_INVALID`).
+     Supplied measurement artifacts (in either profile) must match current code
+     tree/policy/runner/bench/clean/mutant hashes, and their recorded
+     generation `sha` must resolve to an existing target-or-ancestor commit
+     whose full tree digest equals the recorded `hashes.code_sha256` (otherwise
+     `EVIDENCE_INVALID`).
    - `UNPROVED_REQUIREMENT`: a machine requirement has no fresh PASS record in
      full profile.
    - `ORPHANED_EVIDENCE`: record references a requirement, check, or

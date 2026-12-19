@@ -80,6 +80,19 @@ class InstallationTests(unittest.TestCase):
         payload = install.payload()
         self.assertNotIn(Path('LICENSE'), payload)
 
+    def test_documented_cli_commands_do_not_write_bytecode(self):
+        install.install(self.root)
+        env = {key: value for key, value in os.environ.items()
+               if key not in ('PYTHONDONTWRITEBYTECODE', 'PYTHONPYCACHEPREFIX')}
+        for tool, args, code in [('adr', ['check'], 0), ('verify', ['validate'], 2),
+                                 ('workplan', ['.agents/examples/workplan.example.json'], 0)]:
+            with self.subTest(tool=tool):
+                run = subprocess.run([sys.executable, f'.agents/tools/{tool}.py', *args],
+                                     cwd=self.root, env=env, capture_output=True)
+                self.assertEqual(run.returncode, code, run.stderr)
+        self.assertEqual(list(self.root.rglob('__pycache__')), [])
+        self.assertEqual(list(self.root.rglob('*.pyc')), [])
+
     def test_ascii_stdout_success_keeps_exit_codes(self):
         target = self.root.parent / 'проект'
         dry = subprocess.run([sys.executable, '-B', 'install.py', '--dry-run', str(target)],

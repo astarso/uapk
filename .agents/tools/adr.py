@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sys
 import subprocess
-
+sys.dont_write_bytecode = True
 from kit_common import safe_print
 
 ROOT = Path(__file__).resolve().parents[2]
