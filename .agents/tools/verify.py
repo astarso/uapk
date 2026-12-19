@@ -298,6 +298,16 @@ def _cleanup_grace_outputs_inner(output, directory, parent_mode):
 
 
 def _cleanup_grace_outputs(output, directory, parent_mode=None, parent_directory=None):
+    parent = output.parent
+    try:
+        parent_info = parent.lstat()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise RuntimeError('Cannot inspect GRACE output parent') from exc
+    if not stat.S_ISDIR(parent_info.st_mode):
+        _remove_output_entry(parent, None)
+        raise RuntimeError('GRACE output parent was replaced')
     prepared = _prepare_parent_access(output, parent_mode, parent_directory)
     try:
         _cleanup_grace_outputs_inner(output, directory, parent_mode)

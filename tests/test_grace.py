@@ -1377,6 +1377,34 @@ class GraceTests(unittest.TestCase):
         finally:
             inspect_parent.chmod(inspect_mode)
 
+    def test_cleanup_symlinked_or_file_replaced_parent_does_not_touch_target(self):
+        for label, build_parent in (
+            ('symlink', lambda parent, target: parent.symlink_to(target, target_is_directory=True)),
+            ('file', lambda parent, target: parent.write_text('not a directory')),
+        ):
+            parent = self.folder / f'{label}-parent-replaced'
+            parent.mkdir()
+            out = parent / 'out'
+            out.mkdir()
+            directory = out.stat()
+            old_parent = parent.stat()
+            parent_mode = stat.S_IMODE(old_parent.st_mode)
+            moved = self.folder / f'{label}-parent-moved'
+            parent.rename(moved)
+            target = self.folder / f'{label}-unrelated-target'
+            (target / 'out').mkdir(parents=True)
+            fake_report = target / 'out' / 'report.json'
+            precious = target / 'out' / 'precious.txt'
+            fake_report.write_text('{"status": "PASS"}')
+            precious.write_text('keep')
+            build_parent(parent, target)
+            with self.assertRaisesRegex(RuntimeError, 'GRACE output parent was replaced'):
+                verify._cleanup_grace_outputs(out, directory, parent_mode=parent_mode,
+                                              parent_directory=old_parent)
+            self.assertFalse(parent.exists() or parent.is_symlink())
+            self.assertEqual(fake_report.read_text(), '{"status": "PASS"}')
+            self.assertEqual(precious.read_text(), 'keep')
+
     def test_evidence_directory_collision_leaves_no_report(self):
         out = self.folder / 'evidence-dir-attack'
         legit = self.run_verify('legit-for-evidence-dir')

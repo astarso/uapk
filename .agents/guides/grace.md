@@ -167,10 +167,11 @@ present. `verify.py run --profile full`:
 4. publishes `evidence.json`, `grace-trace.json`, and `report.json`
    atomically in that order with requirement links, evidence/log hashes, and
    report/evidence digests. Any publication failure attempts to clean all
-   three output files, restoring parent permissions and quarantining a
-   replaced output path when an in-place unlink is impossible; cleanup raises
-   if the output path cannot be inspected or cleaned rather than silently
-   treating cleanup failure as success.
+   three output files, restoring parent permissions for a user-owned directory
+   replacement, refusing to traverse a symlinked or non-directory parent, and
+   quarantining a replaced output path when an in-place unlink is impossible;
+   cleanup raises if the output path cannot be inspected or cleaned rather
+   than silently treating cleanup failure as success.
 
 `verify.py replay` reloads the same trusted model, rechecks static gates, and
 revalidates scenario logs and contracts from the replayed checks. Every
