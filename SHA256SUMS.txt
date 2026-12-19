@@ -48,9 +48,9 @@ a684ba5d7b48f61c9ec9f66bf198d884772a559b3f7bf0fbcb5e4f54c898d1b8  ./.agents/temp
 d8bebbdb91f82828e7d1cd026c264508c978299a758e3ae7ef7c40ed1006bd42  ./.agents/templates/TASK.md
 0647084c3ae03d785598e34d7ebed42624d6d9ceed00ae3c03a853e553956425  ./.agents/tools/adr.py
 ba0e55b2bb60afc189b33fa41f2c7aa199f36d1e00c14b5c9851d6f3a67426c5  ./.agents/tools/evidence.py
-c2775016c46ecf36622f5e67bab39cae729cf3b5820cf0585af928748e9196fd  ./.agents/tools/grace.py
+97067a8db243ce27bce2427f09dc3bdceab5cbeb2255e62334dff296a1c1b780  ./.agents/tools/grace.py
 f10172c54cf111296cf49479b341abbefcaf861f1683b947cd498fa3acb6f36d  ./.agents/tools/grace_context.py
-fac29f0bb7eb2bf07c8046637a9b6ba42a09e77619c3578d8fd63596a0a9520e  ./.agents/tools/grace_logs.py
+94b65ee4207d5c9efcc2246f38cf4118d788d01937dd405adee0be4cac9b3306  ./.agents/tools/grace_logs.py
 a2ab47f9908a3d8ec16324c9e42b92a3926dd9a0ea5ff701c7a0f73cfb9dc259  ./.agents/tools/grace_model.py
 63d80dc36c6f8af6c9a2a01ee11c73163fd3537efd10640c5103032356415ab5  ./.agents/tools/kit_common.py
 213e7b9c8f3cbf7869d4aa00dff3442d7d86b58b15ceb6e1f26043e84429e2bc  ./.agents/tools/measure.py

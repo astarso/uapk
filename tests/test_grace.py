@@ -6,13 +6,26 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import grace
 import grace_context
+import grace_logs
 import grace_model
 import verify
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def log_event(event, classifiers, data, level='info', timestamp='2026-12-19T00:00:00+00:00'):
+    return {
+        'version': 1,
+        'timestamp': timestamp,
+        'level': level,
+        'event': event,
+        'classifiers': classifiers,
+        'data': data,
+    }
 
 
 class GraceTests(unittest.TestCase):
@@ -117,6 +130,11 @@ class GraceTests(unittest.TestCase):
         (grace_dir / 'log-schema.json').write_text(json.dumps({
             'version': 1, 'levels': ['debug', 'info', 'warn', 'error'],
             'events': {
+                'checkout.started': {
+                    'classifiers': {'domain': 'billing', 'aggregate': 'checkout',
+                                    'action': 'started', 'outcome': 'success'},
+                    'required_data': ['cart'],
+                },
                 'checkout.computed': {
                     'classifiers': {'domain': 'billing', 'aggregate': 'checkout',
                                     'action': 'computed', 'outcome': 'success'},
@@ -193,6 +211,166 @@ class GraceTests(unittest.TestCase):
         requirements.write_text(json.dumps(data))
         changed = grace_model.effective_runner_digest(KIT_ROOT / '.agents' / 'tools', self.policy_path)
         self.assertNotEqual(base, changed)
+
+    def test_logs_parser_valid_and_classifier_errors(self):
+        schema = grace_model.load_trusted_model(self.policy_path).log_schema
+        computed = lambda **overrides: {
+            **log_event('checkout.computed',
+                        {'domain': 'billing', 'aggregate': 'checkout',
+                         'action': 'computed', 'outcome': 'success'},
+                        {'total': 120, 'currency': 'RUB'}),
+            **overrides,
+        }
+        valid = json.dumps(computed()).encode()
+        events, findings = grace_logs.parse_log_bytes(valid, schema)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(findings, [])
+        missing_classifier = computed()
+        missing_classifier['classifiers'].pop('outcome')
+        mismatch = computed()
+        mismatch['classifiers']['domain'] = 'shipping'
+        missing_data = computed()
+        missing_data['data'].pop('currency')
+        invalid_cases = {
+            'missing_classifier': (missing_classifier, 'classifiers'),
+            'classifier_mismatch': (mismatch, 'classifiers'),
+            'missing_data': (missing_data, 'required field'),
+            'unknown_event': (computed(event='checkout.unknown'), 'unknown log event'),
+            'bad_level': (computed(level='critical'), 'invalid log level'),
+            'bad_version': (computed(version=2), 'unsupported log envelope'),
+            'bad_timestamp': (computed(timestamp='2026-12-19T00:00:00'), 'invalid log timestamp'),
+            'bad_signals': (computed(signals=['ok', 'ok']), 'invalid log signals'),
+        }
+        for name, (document, message) in invalid_cases.items():
+            with self.subTest(name=name):
+                events, findings = grace_logs.parse_log_bytes(
+                    json.dumps(document, ensure_ascii=False).encode(), schema)
+                self.assertEqual(events, [])
+                self.assertTrue(findings)
+                self.assertEqual(findings[0].code, 'GRACE_LOG_INVALID')
+                self.assertIn(message, findings[0].message)
+        for name, raw in {
+            'empty': b'',
+            'not_utf8': b'\xff',
+            'not_json': b'not json\n',
+            'not_object': b'[]\n',
+            'empty_line': valid + b'\n\n',
+            'duplicate_key': b'{"version":1,"version":1}\n',
+        }.items():
+            with self.subTest(name=name):
+                _, findings = grace_logs.parse_log_bytes(raw, schema)
+                self.assertTrue(findings)
+                self.assertEqual(findings[0].code, 'GRACE_LOG_INVALID')
+
+    def test_logs_assertions_and_summary(self):
+        events = [
+            log_event('checkout.started',
+                      {'domain': 'billing', 'aggregate': 'checkout',
+                       'action': 'started', 'outcome': 'success'},
+                      {'cart': 'c1'}),
+            log_event('checkout.computed',
+                      {'domain': 'billing', 'aggregate': 'checkout',
+                       'action': 'computed', 'outcome': 'success'},
+                      {'total': 120, 'currency': 'RUB'}),
+        ]
+        self.assertEqual(grace_logs.evaluate_assertions(
+            'R-001', 'C-001', [
+                {'assert': 'exists', 'event': 'checkout.computed',
+                 'match': {'data.total': 120, 'data.currency': 'RUB'}},
+                {'assert': 'absent', 'event': 'checkout.failed'},
+                {'assert': 'count', 'event': 'checkout.started', 'min': 1, 'max': 1},
+                {'assert': 'sequence', 'steps': [
+                    {'event': 'checkout.started', 'match': {'data.cart': 'c1'}},
+                    {'event': 'checkout.computed'},
+                ]},
+            ], events, 'e2e_checkout'), [])
+        failed = grace_logs.evaluate_assertions(
+            'R-001', 'C-001', [
+                {'assert': 'exists', 'event': 'checkout.computed', 'match': {'data.total': 130}},
+                {'assert': 'absent', 'event': 'checkout.started'},
+                {'assert': 'count', 'event': 'checkout.computed', 'min': 2, 'max': 3},
+                {'assert': 'sequence', 'steps': [
+                    {'event': 'checkout.computed'}, {'event': 'checkout.started'}]},
+            ], events, 'e2e_checkout')
+        self.assertEqual([item.code for item in failed], ['GRACE_CONTRACT_FAILED'] * 4)
+        self.assertEqual(failed[0].where['contract'], 'C-001')
+        summary = grace_logs.summarize_logs(events)
+        self.assertEqual(summary['total'], 2)
+        self.assertEqual(summary['by_level'], {'info': 2})
+        self.assertEqual(summary['by_event'], {'checkout.computed': 1, 'checkout.started': 1})
+        self.assertEqual(summary['classifiers']['action'], {'computed': 1, 'started': 1})
+
+    def test_logs_cli_validate_and_summarize(self):
+        log_path = self.folder / 'events.jsonl'
+        events = [
+            log_event('checkout.started',
+                      {'domain': 'billing', 'aggregate': 'checkout',
+                       'action': 'started', 'outcome': 'success'}, {'cart': 'c1'}),
+            log_event('checkout.computed',
+                      {'domain': 'billing', 'aggregate': 'checkout',
+                       'action': 'computed', 'outcome': 'success'},
+                      {'total': 120, 'currency': 'RUB'}),
+        ]
+        log_path.write_text('\n'.join(json.dumps(event) for event in events) + '\n')
+        command = [sys.executable, str(KIT_ROOT / '.agents' / 'tools' / 'grace.py'),
+                   '--root', str(self.root), '--policy', str(self.policy_path), 'logs']
+        validated = subprocess.run(command + ['validate', '--file', str(log_path)],
+                                   capture_output=True)
+        self.assertEqual(validated.returncode, 0, validated.stderr)
+        self.assertIn(b'OK: 2 log event(s) validated', validated.stdout)
+        summarized = subprocess.run(command + ['summarize', '--file', str(log_path)],
+                                    capture_output=True)
+        self.assertEqual(summarized.returncode, 0, summarized.stderr)
+        self.assertEqual(json.loads(summarized.stdout)['total'], 2)
+        bad = self.folder / 'bad.jsonl'
+        document = dict(events[1])
+        document['classifiers'] = dict(document['classifiers'], domain='shipping')
+        bad.write_text(json.dumps(document) + '\n')
+        invalid = subprocess.run(command + ['validate', '--file', str(bad)], capture_output=True)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn(b'GRACE_LOG_INVALID', invalid.stderr)
+        link = self.folder / 'link.jsonl'
+        link.symlink_to(bad)
+        events_parsed, findings = grace_logs.parse_log_file(
+            link, grace_model.load_trusted_model(self.policy_path).log_schema)
+        self.assertEqual(events_parsed, [])
+        self.assertIn('regular file', findings[0].message)
+
+    def test_logs_schema_and_assertion_validation_and_limits(self):
+        good_events = {'checkout.computed': {
+            'classifiers': {'domain': 'billing'}, 'required_data': ['total']}}
+        for bad in (
+            {'version': 2, 'levels': ['info'], 'events': good_events},
+            {'version': 1, 'levels': ['verbose'], 'events': good_events},
+            {'version': 1, 'levels': ['info'], 'events': {}},
+            {'version': 1, 'levels': ['info'], 'events': {'x': {'classifiers': {}, 'required_data': []}}},
+            {'version': 1, 'levels': ['info'], 'events': {'x': {
+                'classifiers': {'domain': 'billing'}, 'required_data': ['bad path']}}},
+        ):
+            with self.subTest(schema=bad), self.assertRaises(ValueError):
+                grace_logs.validate_log_schema(bad)
+        for bad in (
+            {'assert': 'exists'},
+            {'assert': 'exists', 'event': 'checkout.computed', 'match': {}},
+            {'assert': 'count', 'event': 'checkout.computed', 'min': 3, 'max': 1},
+            {'assert': 'sequence', 'steps': []},
+            {'assert': 'sequence', 'steps': [{'event': 'checkout.computed', 'match': {'x': []}}]},
+            {'assert': 'mystery', 'event': 'checkout.computed'},
+        ):
+            with self.subTest(assertion=bad), self.assertRaises(ValueError):
+                grace_logs.validate_assertion(bad, 'test')
+        schema = grace_model.load_trusted_model(self.policy_path).log_schema
+        raw = json.dumps(log_event(
+            'checkout.computed',
+            {'domain': 'billing', 'aggregate': 'checkout',
+             'action': 'computed', 'outcome': 'success'},
+            {'total': 120, 'currency': 'RUB'})).encode()
+        with patch.object(grace_logs, 'MAX_LOG_BYTES', len(raw) - 1):
+            _, findings = grace_logs.parse_log_bytes(raw, schema)
+            self.assertTrue(findings)
+        with patch.object(grace_logs, 'MAX_LOG_LINES', 1):
+            _, findings = grace_logs.parse_log_bytes(raw + b'\n' + raw, schema)
+            self.assertTrue(any('line limit' in item.message for item in findings))
 
     def test_context_write_preserves_user_content_and_is_idempotent(self):
         context_path = self.root / 'src' / 'AGENTS.md'

@@ -9,6 +9,7 @@ sys.dont_write_bytecode = True
 
 from kit_common import load, require, safe_print, validate_repo_root
 import grace_context
+import grace_logs
 import grace_model
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,6 +61,14 @@ def context_write(root, policy_path):
     return grace_context.write_context(root, model.config.context_filename, modules, graph)
 
 
+def logs_validate(root, policy_path, log_path):
+    root = validate_repo_root(root)
+    policy_path = Path(policy_path)
+    _load_policy(policy_path)
+    model = _load_model(policy_path)
+    return grace_logs.parse_log_file(Path(log_path), model.log_schema)
+
+
 def _print_findings(findings):
     for finding in findings:
         safe_print(finding.code, finding.message, file=sys.stderr)
@@ -74,6 +83,9 @@ def main():
     sub.add_parser('check')
     context_cmd = sub.add_parser('context')
     context_cmd.add_argument('--write', action='store_true', help='update generated context blocks')
+    logs_cmd = sub.add_parser('logs')
+    logs_cmd.add_argument('action', choices=('validate', 'summarize'))
+    logs_cmd.add_argument('--file', type=Path, required=True)
     args = parser.parse_args()
     policy_path = args.policy or args.root / '.agents/verification.json'
     try:
@@ -96,6 +108,17 @@ def main():
                 _print_findings(findings)
                 return 2
             safe_print('OK: GRACE context is current')
+            return 0
+        if args.command == 'logs':
+            events, findings = logs_validate(args.root, policy_path, args.file)
+            if findings:
+                _print_findings(findings)
+                return 2
+            if args.action == 'validate':
+                safe_print('OK:', len(events), 'log event(s) validated')
+                return 0
+            safe_print(json.dumps(grace_logs.summarize_logs(events),
+                                  ensure_ascii=False, indent=2, sort_keys=True))
             return 0
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError,
             TypeError, KeyError, RecursionError, OverflowError) as exc:
