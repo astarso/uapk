@@ -10,7 +10,7 @@ import sys
 sys.dont_write_bytecode = True
 
 from kit_common import (DEVICE, Finding, HEX64, ID, MAX_JSON, RUNTIME_MODULES, SHA, changed_paths,
-                        check_output_dir, clean, digest_file, digest_stream, execute, git, git_blob_kind,
+                        check_output_dir, clean, digest_file, digest_stream, execute, git, git_blob_raw,
                         git_tree_digest, head, identifier, keys, literal_path, load, nonempty, overlaps,
                         protected_changes, read_config, relative, repo_relative, require, runner_digest,
                         sha256_bytes, strings, utc, validate_output, validate_review_output)
@@ -91,6 +91,26 @@ def validate_v2(policy):
         require(covered == {r for r, item in requirements.items() if item['method'] == 'machine'},
                 'Some automated requirements lack checks')
     return requirements, checks
+
+
+def _artifact_exclusions_valid(root, artifact):
+    paths = artifact.get('excluded_paths', [])
+    if not paths:
+        return True
+    commit = artifact.get('sha')
+    if not isinstance(commit, str):
+        return False
+    try:
+        resolved = git(root, 'rev-parse', '--verify', commit + '^{commit}').decode().strip()
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+    if resolved != commit:
+        return False
+    for path in paths:
+        raw = git_blob_raw(root, commit, path)
+        if raw is None or evidence.validate_evidence_blob(raw) is None:
+            return False
+    return True
 
 
 def _write_blocked_report(root, output, profile, base, policy_hash, finding, *, task_id=None,
@@ -177,8 +197,10 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         if not (isinstance(data, dict) and data.get('kind') in ('run-evidence', 'measurement')):
             continue
         relative = repo_relative(path, root)
-        if relative is not None and git_blob_kind(root, target, relative) is not None:
-            exclude_set.add(relative)
+        if relative is not None:
+            raw = git_blob_raw(root, target, relative)
+            if raw is not None and evidence.validate_evidence_blob(raw) is not None:
+                exclude_set.add(relative)
     excludes = sorted(exclude_set)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     directory = output.stat()
@@ -218,6 +240,11 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         if schema:
             for item in schema:
                 gate_findings.append(Finding(item.code, item.message, {**item.where, 'evidence': path.name}))
+            continue
+        if kind != 'measurement' and not _artifact_exclusions_valid(root, data):
+            gate_findings.append(Finding('EVIDENCE_INVALID',
+                                         'Evidence excluded_paths must reference evidence artifacts',
+                                         {'evidence': path.name}))
             continue
         supplied_valid.append((path, data, raw_hash, 'measurement' if kind == 'measurement' else 'run'))
 
@@ -261,10 +288,9 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
                 return False
             git(root, 'merge-base', '--is-ancestor', sha, target)
             git(root, 'merge-base', '--is-ancestor', base, sha)
-            ancestor_excludes = artifact.get('excluded_paths', [])
-            if any(git_blob_kind(root, sha, path) is None for path in ancestor_excludes):
+            if not _artifact_exclusions_valid(root, artifact):
                 return False
-            return git_tree_digest(root, sha, ancestor_excludes) == hashes.get('code_sha256')
+            return git_tree_digest(root, sha, artifact['excluded_paths']) == hashes.get('code_sha256')
         except (subprocess.SubprocessError, ValueError):
             return False
 

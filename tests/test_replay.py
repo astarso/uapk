@@ -279,6 +279,28 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(report['reason'], 'EVIDENCE_INVALID')
         self.assertIn('excluded_paths', json.dumps(report['findings']))
 
+    def test_replay_rejects_kind_only_symlink_and_overlong_excluded_paths(self):
+        (self.root / 'fake.json').write_text(json.dumps({'kind': 'measurement'}))
+        (self.root / 'link.json').symlink_to('{"kind":"run-evidence"}')
+        self.commit()
+        self.base = verify.head(self.root)
+        self.plan['base'] = self.base
+        evidence_path = self.make_evidence('blob-evidence')
+        for name, excluded in (('fake', 'fake.json'), ('link', 'link.json'), ('long', 'a' * 200000)):
+            with self.subTest(name=name):
+                document = json.loads(evidence_path.read_text())
+                if name != 'long':
+                    digest = verify.git_tree_digest(self.root, self.base, [excluded])
+                    document['hashes']['code_sha256'] = digest
+                    for record in document['records']:
+                        record['hashes']['code_sha256'] = digest
+                document['excluded_paths'] = [excluded]
+                path = self.supplied(f'excluded-{name}.json', document)
+                report = self.replay(path, f'replay-excluded-{name}')
+                self.assertEqual(report['status'], 'BLOCKED')
+                self.assertEqual(report['reason'], 'EVIDENCE_INVALID')
+                self.assertTrue((self.folder / f'replay-excluded-{name}' / 'report.json').is_file())
+
     def test_replay_rejects_duplicate_json_keys_and_output_symlink(self):
         evidence = self.make_evidence()
         duplicate = self.folder / 'duplicate.json'

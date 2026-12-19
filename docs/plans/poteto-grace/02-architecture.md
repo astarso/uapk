@@ -245,8 +245,9 @@ documented.
   artifact's `excluded_paths`. This is computable for the target and for any
   ancestor commit without a checkout. Commit SHAs accept 40 or 64 hex digits.
 - `playbook_sha256`: SHA-256 of the playbook JSON file.
-- `bench_sha256` and mutant hashes cover the trusted bench files; evidence
-  paths are validated as literal regular files under the policy directory.
+- `bench_sha256`, `clean_sha256`, and mutant hashes cover the trusted bench
+  files; evidence paths are validated as literal regular files under the
+  policy directory.
 
 ## Flow
 

@@ -232,6 +232,17 @@ class ReviewTests(unittest.TestCase):
             verify.review(report_path, decision_path, outside_alias / 'through-link', root=self.root)
         self.assertFalse((self.root / 'through-link').exists())
 
+    def test_review_rejects_incomplete_check_schema(self):
+        report_path, report = self.make_report()
+        tampered = copy.deepcopy(report)
+        tampered['checks'] = [{'id': 'unit', 'status': 'PASS', 'exit_code': 0,
+                               'log_sha256': report['checks'][0]['log_sha256']}]
+        tampered_path = self.supply('incomplete-check-report.json', tampered)
+        decision = self.decision_for(tampered_path, tampered)
+        decision_path = self.supply('incomplete-check-decision.json', decision)
+        with self.assertRaisesRegex(ValueError, 'REVIEW_INVALID'):
+            verify.review(tampered_path, decision_path, self.folder / 'review-incomplete', root=self.root)
+
     def test_review_rejects_bool_exit_code_and_requires_root(self):
         report_path, report = self.make_report()
         tampered = copy.deepcopy(report)

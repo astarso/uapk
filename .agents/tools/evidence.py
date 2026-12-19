@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Evidence, measurement, and review artifact schemas and drift checks."""
+import json
 import math
 
-from kit_common import Finding, HEX64, SHA, identifier, keys, literal_path, nonempty
+from kit_common import Finding, HEX64, SHA, identifier, keys, literal_path, nonempty, unique_pairs
 
 EVIDENCE_VERSION = 1
 MEASUREMENT_VERSION = 1
@@ -245,6 +246,20 @@ def validate_run_evidence(data):
                 findings.append(Finding('EVIDENCE_INVALID', 'Duplicate evidence record', where))
             seen.add(pair)
     return findings
+
+
+def validate_evidence_blob(raw):
+    try:
+        data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_pairs)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    if data.get('kind') == 'measurement':
+        return 'measurement' if not validate_measurement(data) else None
+    if data.get('kind') == 'run-evidence':
+        return 'run-evidence' if not validate_run_evidence(data) else None
+    return None
 
 
 def hashes_equal(hashes, current, keys):
@@ -550,11 +565,12 @@ def validate_measurements_for_policy(policy, measurements, current_hashes, bench
                 continue
             status = artifact.get('status')
             kill_rate = artifact.get('observation', {}).get('kill_rate')
+            rate_ok = (_is_number(kill_rate) and 0 <= kill_rate <= 1 and
+                       kill_rate + 1e-12 >= min_rate)
             if status == 'BLOCKED':
                 findings.append(Finding('INVALID_MEASUREMENT', f'{cid}: measurement is BLOCKED',
                                         {'check': cid, 'reason': artifact.get('reason')}))
-            elif status == 'FAIL' or (status == 'PASS' and
-                                      (kill_rate is None or kill_rate + 1e-12 < min_rate)):
+            elif status == 'FAIL' or (status == 'PASS' and not rate_ok):
                 findings.append(Finding('LOW_KILL_RATE', f'{cid}: kill rate is below the configured threshold',
                                         {'check': cid, 'kill_rate': kill_rate, 'min_kill_rate': min_rate}))
             elif status == 'PASS':
@@ -625,16 +641,32 @@ def validate_review_decision(report, report_sha256, decision):
     else:
         seen = set()
         for item in checks:
-            if not isinstance(item, dict) or not identifier(item.get('id')) or item.get('status') != 'PASS' or \
-                    not _is_int(item.get('exit_code')) or item.get('exit_code') != 0 or \
-                    item.get('reason') is not None or not _valid_hash(item.get('log_sha256')) or \
-                    item.get('evidence_integrity') == 'FAIL':
+            if not isinstance(item, dict):
                 findings.append(Finding('REVIEW_INVALID', 'Report check is not a clean PASS'))
                 break
-            if item['id'] in seen:
+            try:
+                keys(item, 'id status exit_code reason argv cwd requirements duration_seconds log log_sha256',
+                     'Report check', optional='evidence_integrity')
+            except ValueError as exc:
+                findings.append(Finding('REVIEW_INVALID', str(exc)))
+                break
+            data = item
+            if (not identifier(data['id']) or data['status'] != 'PASS' or
+                    not _is_int(data['exit_code']) or data['exit_code'] != 0 or
+                    data['reason'] is not None or data.get('evidence_integrity') == 'FAIL' or
+                    not (isinstance(data['argv'], list) and data['argv'] and
+                         all(nonempty(x) for x in data['argv'])) or
+                    not nonempty(data['cwd']) or
+                    not (isinstance(data['requirements'], list) and data['requirements'] and
+                         all(identifier(x) for x in data['requirements'])) or
+                    not (_is_number(data['duration_seconds']) and 0 <= data['duration_seconds'] <= 172800) or
+                    data['log'] != f"{data['id']}.log" or not _valid_hash(data['log_sha256'])):
+                findings.append(Finding('REVIEW_INVALID', 'Report check is not a clean PASS'))
+                break
+            if data['id'] in seen:
                 findings.append(Finding('REVIEW_INVALID', 'Duplicate report check ID'))
                 break
-            seen.add(item['id'])
+            seen.add(data['id'])
     if not isinstance(decision, dict):
         return findings + [Finding('REVIEW_INVALID', 'Reviewer decision must be a JSON object')]
     try:

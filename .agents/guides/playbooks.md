@@ -131,7 +131,7 @@ python3 .agents/tools/verify.py replay --evidence ../final-evidence/evidence.jso
 
 Mismatches, stale subject hashes, non-object or malformed evidence, missing fields, contradictory observations, and acceptance keys block with exit code 2 and a report; replay also rechecks policy, runner, and playbook integrity and applies the artifact's `excluded_paths` when recomputing `code_sha256`.
 
-Only a separate reviewer records acceptance. `run` never writes `accepted` and keeps `integration_authorized: false`. Review accepts only a complete `full`-profile `PASS` report (version 2, no findings or protected changes, all checks PASS with exit 0, valid `evidence_sha256`); `fast` or partial reports are rejected. The reviewer creates a decision JSON bound to the report:
+Only a separate reviewer records acceptance. `run` never writes `accepted` and keeps `integration_authorized: false`. Review accepts only a complete `full`-profile `PASS` report (version 2, no findings or protected changes, all checks PASS with integer exit 0 and per-check `reason: null`, full check fields, valid `evidence_sha256`, report `reason: null`); malformed reports fail `REVIEW_INVALID` and `fast`/partial reports fail `REPORT_NOT_PASS`. The reviewer creates a decision JSON bound to the report:
 
 ```json
 {
@@ -153,4 +153,4 @@ python3 .agents/tools/verify.py review --report ../final-evidence/report.json \
   --decision ../review-decision.json --out ../review-01
 ```
 
-`accepted` requires every manual requirement in the report to be decided `accepted`; unknown or duplicate manual IDs are rejected. The `--out` directory must be new and outside the repository root (`--root`, defaulting to the project root). Local identity is procedural, not cryptographic: the command binds and validates the artifact, but cannot prove who ran it. Keep the decision file and evidence in protected storage.
+`accepted` requires every manual requirement in the report to be decided `accepted`; unknown or duplicate manual IDs are rejected. The `--out` directory must be new and outside the repository root (`--root` is required for the Python API and defaults to the project root in the CLI; pass `--root "$CANDIDATE"` explicitly when a trusted KIT checkout reviews another repository). Local identity is procedural, not cryptographic: the command binds and validates the artifact, but cannot prove who ran it. Keep the decision file and evidence in protected storage.

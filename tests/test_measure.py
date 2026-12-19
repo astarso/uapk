@@ -366,6 +366,22 @@ class MeasureTests(unittest.TestCase):
                 self.assertIn('EVIDENCE_INVALID', {f['code'] for f in result['findings']})
                 self.assertNotEqual(result['status'], 'PASS')
 
+    def test_public_measurement_gate_handles_huge_kill_rate(self):
+        artifact = self.measure()
+        bad = json.loads(json.dumps(artifact))
+        bad['observation']['kill_rate'] = 10 ** 400
+        bad['defeater']['expected_kill_rate'] = 10 ** 400
+        bad['status'] = 'PASS'
+        bad['reason'] = None
+        current = {'sha': artifact['sha'],
+                   'code_sha256': artifact['hashes']['code_sha256'],
+                   'policy_sha256': artifact['hashes']['policy_sha256'],
+                   'runner_sha256': artifact['hashes']['runner_sha256']}
+        benches = {'unit': measure.load_bench(self.path, self.p['checks'][0]['measure'])}
+        findings = evidence.validate_measurements_for_policy(
+            self.p, [(bad, '0' * 64)], current, benches, 'full')
+        self.assertIn('LOW_KILL_RATE', {item.code for item in findings})
+
     def test_full_stale_when_clean_fixture_changes(self):
         clean_file = self.bench / 'clean' / 'value.py'
         clean_file.parent.mkdir(parents=True)

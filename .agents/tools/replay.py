@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 from kit_common import (Finding, RUNTIME_MODULES, SHA, check_output_dir, clean, digest_file, execute,
-                        git_blob_kind, git_tree_digest, head, load, read_config, require, runner_digest,
+                        git_blob_raw, git_tree_digest, head, load, read_config, require, runner_digest,
                         sha256_bytes, utc)
 
 # Replay validates artifact shapes before touching checks; malformed input is blocked, never a crash.
@@ -66,8 +66,11 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
         if not clean_worktree():
             findings.append(Finding('DIRTY_WORKTREE', 'Worktree must be clean for replay'))
         if loaded_playbook is not None and clean_worktree() and not findings:
-            invalid_excluded = [path for path in artifact['excluded_paths']
-                                if git_blob_kind(root, target, path) is None]
+            invalid_excluded = []
+            for path in artifact['excluded_paths']:
+                raw = git_blob_raw(root, target, path)
+                if raw is None or evidence.validate_evidence_blob(raw) is None:
+                    invalid_excluded.append(path)
             if invalid_excluded:
                 findings.append(Finding('EVIDENCE_INVALID',
                                         'Evidence excluded_paths must reference evidence artifacts',

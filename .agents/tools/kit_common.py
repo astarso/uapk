@@ -120,26 +120,32 @@ def clean(root):
     return not git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none')
 
 
-def git_blob_kind(root, commit, path):
+def git_blob_raw(root, commit, path):
+    try:
+        tree = git(root, 'ls-tree', '-z', commit, '--', path)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    entries = [entry for entry in tree.split(b'\x00') if entry]
+    if len(entries) != 1:
+        return None
+    meta, sep, name = entries[0].partition(b'\t')
+    fields = meta.split(b' ')
+    if (sep != b'\t' or name != os.fsencode(path) or len(fields) < 3 or
+            fields[1] != b'blob' or fields[0] not in (b'100644', b'100755')):
+        return None
     try:
         size = int(git(root, 'cat-file', '-s', f'{commit}:{path}').decode('ascii').strip())
-    except (subprocess.SubprocessError, ValueError, UnicodeDecodeError):
+    except (OSError, subprocess.SubprocessError, ValueError, UnicodeDecodeError):
         return None
     if size < 0 or size > MAX_JSON:
         return None
     try:
         raw = git(root, 'cat-file', 'blob', f'{commit}:{path}')
-    except subprocess.SubprocessError:
+    except (OSError, subprocess.SubprocessError):
         return None
     if len(raw) > MAX_JSON:
         return None
-    try:
-        data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_pairs)
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
-        return None
-    if isinstance(data, dict) and data.get('kind') in ('run-evidence', 'measurement'):
-        return data['kind']
-    return None
+    return raw
 
 
 def changed_paths(root, base, target):
