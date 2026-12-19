@@ -70,10 +70,15 @@ def parse_module_header(path, relative_path):
                 continue
             break
         if first < 0:
+            if stripped and stripped not in ('*/', '//', '#'):
+                raise ValueError(f'{relative_path}: unexpected text in module header')
             continue
         last = stripped.rfind('>')
         if last < first:
             raise ValueError(f'{relative_path}: malformed module header line')
+        tail = stripped[last + 1:].strip()
+        if tail and tail != '*/':
+            raise ValueError(f'{relative_path}: unexpected text after module header tag')
         parts.append(stripped[first:last + 1])
     try:
         root = ET.fromstring(''.join(parts))
@@ -81,6 +86,8 @@ def parse_module_header(path, relative_path):
         raise ValueError(f'{relative_path}: invalid module header XML: {exc}') from exc
     require(root.tag == 'grace-module' and set(root.attrib) == {'id', 'purpose'},
             f'{relative_path}: grace-module requires only id and purpose attributes')
+    require(not (root.text or '').strip() and not (root.tail or '').strip(),
+            f'{relative_path}: unexpected text outside module header elements')
     module_id = root.attrib['id']
     purpose = root.attrib['purpose'].strip()
     require(identifier(module_id) and module_id.lower() not in RESERVED_IDS and
@@ -89,6 +96,7 @@ def parse_module_header(path, relative_path):
     keywords, requirements, traps = [], [], []
     for child in root:
         require(len(list(child)) == 0, f'{relative_path}: nested XML in module headers is not allowed')
+        require(not (child.tail or '').strip(), f'{relative_path}: unexpected text after header element')
         if child.tag == 'keyword':
             require(not child.attrib, f'{relative_path}: unexpected attributes on keyword')
             value = (child.text or '').strip()
@@ -133,13 +141,18 @@ def group_module_directories(modules):
 
 def _inline(value):
     text = ' '.join(str(value).split())
-    replacements = (
-        ('&', '&amp;'), ('<', '&lt;'), ('>', '&gt;'), ('`', '&#96;'),
-        ('[', '&#91;'), (']', '&#93;'), ('*', '&#42;'), ('_', '&#95;'),
-    )
-    for old, new in replacements:
+    for old, new in (('&', '&amp;'), ('<', '&lt;'), ('>', '&gt;'), ('`', '&#96;')):
         text = text.replace(old, new)
     return text
+
+
+def _code(value):
+    text = ' '.join(str(value).split())
+    fence = '`'
+    while fence in text:
+        fence += '`'
+    pad = ' ' if text.startswith('`') or text.endswith('`') else ''
+    return f'{fence}{pad}{text}{pad}{fence}'
 
 
 def render_context_block(directory, modules, graph):
@@ -154,17 +167,17 @@ def render_context_block(directory, modules, graph):
     requirements = graph.get('requirements', {}) if isinstance(graph, dict) else {}
     for module in sorted(modules, key=lambda value: value.id):
         lines.extend([
-            f'## Module `{_inline(module.id)}` (`{_inline(module.path)}`)',
+            f'## Module {_code(module.id)} ({_code(module.path)})',
             f'Purpose: {_inline(module.purpose)}',
-            'Keywords: ' + ', '.join(f'`{_inline(keyword)}`' for keyword in module.keywords),
+            'Keywords: ' + ', '.join(_code(keyword) for keyword in module.keywords),
             'Requirements:',
         ])
         for rid in sorted(module.requirements):
             requirement = requirements.get(rid)
             if not isinstance(requirement, dict):
-                lines.append(f'- `{_inline(rid)}` (unresolved)')
+                lines.append(f'- {_code(rid)} (unresolved)')
                 continue
-            lines.append(f"- `{_inline(rid)}` **{_inline(requirement.get('title', ''))}** "
+            lines.append(f"- {_code(rid)} **{_inline(requirement.get('title', ''))}** "
                          f"({_inline(requirement.get('priority', ''))}): "
                          f"{_inline(requirement.get('statement', ''))}")
             source = requirement.get('source', {})
@@ -173,13 +186,13 @@ def render_context_block(directory, modules, graph):
                 details.append(_inline(source['anchor']))
             if requirement.get('checks'):
                 details.append('Checks: ' + ', '.join(
-                    f'`{_inline(value)}`' for value in requirement['checks']))
+                    _code(value) for value in requirement['checks']))
             if requirement.get('scenarios'):
                 details.append('Scenarios: ' + ', '.join(
-                    f'`{_inline(value)}`' for value in requirement['scenarios']))
+                    _code(value) for value in requirement['scenarios']))
             if requirement.get('contracts'):
                 details.append('Contracts: ' + ', '.join(
-                    f'`{_inline(value)}`' for value in requirement['contracts']))
+                    _code(value) for value in requirement['contracts']))
             lines.append('  ' + '; '.join(details))
         if module.traps:
             lines.append('Traps:')
@@ -268,10 +281,31 @@ def validate_context(root, filename, rigor, modules, graph):
         blocks[directory] = block
         relative = filename if directory == '.' else f'{directory}/{filename}'
         path = root / text_path(relative)
-        if rigor in ('standard', 'strict') and relative not in tracked:
-            findings.append(Finding('GRACE_CONTEXT_MISSING',
-                                    f'Generated context is not tracked: {relative}',
-                                    {'directory': directory, 'path': relative}))
+        if relative not in tracked:
+            if rigor in ('standard', 'strict'):
+                findings.append(Finding('GRACE_CONTEXT_MISSING',
+                                        f'Generated context is not tracked: {relative}',
+                                        {'directory': directory, 'path': relative}))
+                continue
+            try:
+                _within_root(root_resolved, path, relative)
+                existing = _read_context(path)
+            except (OSError, ValueError) as exc:
+                findings.append(Finding('GRACE_CONTEXT_STALE', str(exc),
+                                        {'directory': directory, 'path': relative}))
+                continue
+            if existing is None:
+                continue
+            try:
+                extracted = _extract_block(existing)
+            except ValueError as exc:
+                findings.append(Finding('GRACE_CONTEXT_STALE', str(exc),
+                                        {'directory': directory, 'path': relative}))
+                continue
+            if extracted is not None:
+                findings.append(Finding('GRACE_CONTEXT_MISSING',
+                                        f'Generated context is not tracked: {relative}',
+                                        {'directory': directory, 'path': relative}))
             continue
         try:
             _within_root(root_resolved, path, relative)
@@ -326,6 +360,12 @@ def validate_context(root, filename, rigor, modules, graph):
     return findings
 
 
+def _default_mode():
+    mask = os.umask(0)
+    os.umask(mask)
+    return 0o666 & ~mask
+
+
 def _write_context_file(path, data, mode):
     tmp = None
     try:
@@ -365,9 +405,9 @@ def write_context(root, filename, modules, graph):
         data = merged.encode('utf-8')
         require(len(data) <= MAX_CONTEXT_BYTES, f'Context file exceeds size limit: {relative}')
         try:
-            mode = stat.S_IMODE(path.lstat().st_mode) if path.exists() else 0o644
+            mode = stat.S_IMODE(path.lstat().st_mode) if path.exists() else _default_mode()
         except OSError:
-            mode = 0o644
+            mode = _default_mode()
         _write_context_file(path, data, mode)
         changed.append(relative)
     return sorted(changed)

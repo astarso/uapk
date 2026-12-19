@@ -118,8 +118,6 @@ def _parse_config(data):
         filename = context['filename']
         require(isinstance(filename, str) and literal_path(filename) and '/' not in filename and
                 not DEVICE.match(filename), 'Invalid context filename')
-    require(not any(filename.endswith(extension) for extension in extensions),
-            'Context filename must not use a source extension')
     refs = {}
     for field in ('requirements', 'contracts', 'log_schema', 'scenarios'):
         value = data[field]

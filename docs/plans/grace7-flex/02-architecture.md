@@ -105,11 +105,13 @@ to the candidate repository root.
   `version`, `timestamp`, `level`, `event`, `classifiers`, `data`, optional
   `trace`, and optional `signals` semantic tokens. External tools can load
   JSONL directly; no database or package is required.
-- Generated context — a managed
+- Generated context — a tracked managed
   `<!-- GRACE-CONTEXT:BEGIN/END -->` block in each module directory's context
   file. It summarizes module purpose, keywords, traps, linked requirements,
-  and related checks/scenarios/contracts. Existing content outside the block
-  is preserved; stale/missing blocks are findings.
+  and related checks/scenarios/contracts. Existing bytes outside the block
+  are preserved (including CRLF); writes are atomic, umask-respecting, size
+  checked, and collision-checked; stale/missing/untracked blocks are findings
+  (including present blocks in light).
 - Runtime output — existing `report.json` and `evidence.json` keep their exact
   schemas. When GRACE is enabled, `grace-trace.json` is written before the
   final report is published: a deterministic projection of requirement →
@@ -144,12 +146,16 @@ to the candidate repository root.
    check bound to scenarios, reads the captured log (stdout/stderr JSONL),
    validates envelope/classifiers, and evaluates its contracts for the linked
    requirements. Static/dynamic findings join report findings and block
-   `PASS`; `grace-trace.json` is written next to report/evidence. Without a
-   grace config, the flow is unchanged.
+   `PASS`; for GRACE runs `grace-trace.json` is published atomically before
+   `report.json`, and publication failure cleans up partial/pre-created
+   report/trace files. Without a grace config, the flow is unchanged.
 4. **Replay:** `verify.py replay` reloads policy, playbooks, and trusted grace
-   model with the effective runner digest; after re-running recorded checks,
-   validates scenario logs/contracts again so replay proves both exit/status
-   consistency and semantic log consistency.
+   model with the effective runner digest (including direct API calls with
+   preloaded policy/catalog/target); evidence must record every
+   scenario-bound check, otherwise replay blocks with `EVIDENCE_INVALID`;
+   after re-running recorded checks it validates scenario logs/contracts
+   again so replay proves exit/status consistency and semantic log
+   consistency.
 5. **Review/trace:** `verify.py review` accepts only a full-profile `PASS`
    report, which now implies the GRACE gates passed. The reviewer inspects
    `grace-trace.json`/`grace.py trace` to see every requirement's linked

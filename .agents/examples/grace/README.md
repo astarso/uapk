@@ -17,10 +17,14 @@ trusted `verification.json`:
 The target project also needs a tracked prototype at `prototypes/checkout.md`
 with a `## Checkout total` heading, a module header in a tracked file under
 `src/`, and an `e2e_checkout` policy check whose command prints valid JSONL
-events. After adding headers, refresh generated agent context:
+events. After adding headers, refresh generated agent context, then stage and commit
+the generated context files before running `check`/`graph` (standard/strict
+require tracked context):
 
 ```sh
 python3 .agents/tools/grace.py context --write
+git add src/AGENTS.md
+git commit -m "Refresh GRACE context"
 python3 .agents/tools/grace.py check
 python3 .agents/tools/grace.py graph --format markdown
 ```

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 sys.dont_write_bytecode = True
 
 from kit_common import (DEVICE, Finding, HEX64, ID, MAX_JSON, RUNTIME_MODULES, SHA, changed_paths,
@@ -112,6 +113,29 @@ def _artifact_exclusions_valid(root, artifact):
         if raw is None or evidence.validate_evidence_blob(raw) is None:
             return False
     return True
+
+
+def _default_file_mode():
+    mask = os.umask(0)
+    os.umask(mask)
+    return 0o666 & ~mask
+
+
+def _publish_atomic(path, data):
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(prefix='.' + path.name + '.', dir=str(path.parent))
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(data)
+        os.chmod(tmp, _default_file_mode())
+        os.replace(tmp, path)
+        tmp = None
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def _write_blocked_report(root, output, profile, base, policy_hash, finding, *, task_id=None,
@@ -489,13 +513,25 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             evidence_sha256=report.get('evidence_sha256'))
         trace_bytes = (json.dumps(trace, ensure_ascii=False, indent=2) + '\n').encode(
             'utf-8', 'backslashreplace')
-    if trace_bytes is not None:
-        with (output / 'grace-trace.json').open('xb') as stream:
-            stream.write(trace_bytes)
+    if grace is not None:
+        try:
+            _publish_atomic(output / 'grace-trace.json', trace_bytes)
+            check_output_dir(output, directory)
+            _publish_atomic(output / 'report.json', report_bytes)
+            check_output_dir(output, directory)
+        except BaseException:
+            for name in ('report.json', 'grace-trace.json'):
+                candidate = output / name
+                try:
+                    if candidate.is_symlink() or candidate.is_file():
+                        candidate.unlink()
+                except OSError:
+                    pass
+            raise
+    else:
+        with (output / 'report.json').open('xb') as stream:
+            stream.write(report_bytes)
         check_output_dir(output, directory)
-    with (output / 'report.json').open('xb') as stream:
-        stream.write(report_bytes)
-    check_output_dir(output, directory)
     return report
 
 

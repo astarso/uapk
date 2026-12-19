@@ -224,18 +224,18 @@ def parse_log_bytes(raw, schema, label='log'):
             line = line[:-1]
         if not line.strip():
             findings.append(_log_finding(label, 'empty log line', number))
-            continue
-        try:
-            obj = json.loads(line, object_pairs_hook=unique_pairs,
-                             parse_constant=_reject_constant)
-        except (json.JSONDecodeError, ValueError, RecursionError, OverflowError) as exc:
-            findings.append(_log_finding(label, f'invalid JSON log line: {exc}', number))
-            continue
-        problems = _validate_event(obj, schema, label, number)
-        if problems:
-            findings.extend(problems)
         else:
-            events.append(obj)
+            try:
+                obj = json.loads(line, object_pairs_hook=unique_pairs,
+                                 parse_constant=_reject_constant)
+            except (json.JSONDecodeError, ValueError, RecursionError, OverflowError) as exc:
+                findings.append(_log_finding(label, f'invalid JSON log line: {exc}', number))
+            else:
+                problems = _validate_event(obj, schema, label, number)
+                if problems:
+                    findings.extend(problems)
+                else:
+                    events.append(obj)
         if len(findings) >= 50:
             break
     return events, findings

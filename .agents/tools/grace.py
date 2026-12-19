@@ -104,9 +104,21 @@ def trace_document(root, policy_path, report_path=None, evidence_path=None):
         problems = evidence.validate_run_evidence(evidence_doc)
         if problems:
             raise ValueError(f'EVIDENCE_INVALID: {problems[0].message}')
+    if report is not None and report['sha'] != target:
+        raise ValueError('REPORT_BINDING_MISMATCH: report commit does not match current HEAD')
+    if evidence_doc is not None and evidence_doc['sha'] != target:
+        raise ValueError('REPORT_BINDING_MISMATCH: evidence commit does not match current HEAD')
     if report is not None and evidence_doc is not None:
-        if (report['evidence_sha256'] != evidence_hash or report['sha'] != evidence_doc['sha'] or
-                report['base'] != evidence_doc['base'] or report['task'] != evidence_doc['task']):
+        mismatch = report['evidence_sha256'] != evidence_hash
+        mismatch = mismatch or report['sha'] != evidence_doc['sha']
+        mismatch = mismatch or report['base'] != evidence_doc['base']
+        mismatch = mismatch or report['task'] != evidence_doc['task']
+        mismatch = mismatch or report['playbook'] != evidence_doc['playbook']
+        mismatch = mismatch or report['excluded_paths'] != evidence_doc['excluded_paths']
+        for field in ('code_sha256', 'policy_sha256', 'runner_sha256'):
+            if report[field] != evidence_doc['hashes'].get(field):
+                mismatch = True
+        if mismatch:
             raise ValueError('REPORT_BINDING_MISMATCH: report and evidence do not match')
     return grace_model.build_trace(model, policy, modules, graph, target,
                                    report=report, evidence=evidence_doc,

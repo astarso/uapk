@@ -17,8 +17,9 @@ Changed:
 
 - `.agents/tools/kit_common.py` — add `tracked_paths` and `validate_repo_root`; add the four new runtime modules to `RUNTIME_MODULES`.
 - `.agents/tools/verify.py` — optional trusted GRACE model load, static gates, scenario log/contract validation after checks, effective runner digest, `grace-trace.json` output, validate CLI structural check, blocked report for invalid GRACE config.
-- `.agents/tools/replay.py` — use effective runner digest; reload trusted GRACE model; re-check static GRACE gates and scenario log/contracts during replay.
+- `.agents/tools/replay.py` — use effective runner digest; reload trusted GRACE model; require all scenario-bound check records; re-check static GRACE gates and scenario log/contracts during replay.
 - `.agents/tools/measure.py` — use effective runner digest for snapshot and input rechecks.
+- `.agents/tools/evidence.py` — add `validate_report_structure` for trace/CLI report validation and strengthened check/PASS consistency checks.
 - `.agents/guides/verification.md`, `.agents/guides/playbooks.md` — document optional GRACE gates, effective runner hash, trace/replay behavior, and point to the GRACE guide.
 - `.agents/rules/README.md`, `.agents/examples/README.md` — route tasks that use GRACE models to the new guide and example.
 - `docs/plans/grace7-flex/01-product.md` — product problem, success metric, announcement, and scope (created before Gate 2).
@@ -265,7 +266,8 @@ def validate(policy: dict) -> tuple[dict[str, dict], dict[str, dict]]: ...  # un
 def run(...) -> dict[str, object]: ...  # unchanged signature; optional grace model internally
 def run_measure(...) -> dict[str, object]: ...  # effective runner digest
 def run_replay(...) -> dict[str, object]: ...  # effective runner digest
-def _write_blocked_report(..., findings: Sequence[Finding] | None = None) -> dict: ...  # optional multi-finding
+def _write_blocked_report(..., findings: Sequence[Finding] | None = None,
+                          policy_path: Path | None = None) -> dict: ...  # effective runner when model loads
 # verify.main: validate also load/check trusted grace structural links when present
 
 # replay.py
@@ -274,13 +276,17 @@ def replay_evidence(...): ...  # loads same trusted model; effective runner chec
 def measure_check(...): ...  # effective_runner_digest in initial and per-phase input checks
 ```
 
-`verify.py run` flow changes only after policy/plan/task/base validation and
-clean/scope checks: if a grace model exists, call `check_static`; static
-findings set `report['reason']` and skip check execution. Otherwise run checks
-as today; after each PASS result for a check bound to scenarios, call
+`verify.py run` initializes the static GRACE graph from the trusted model and
+candidate modules before gates, then after policy/plan/task/base validation
+and clean/scope checks calls `check_static`; static findings set
+`report['reason']` and skip check execution. Otherwise run checks as today;
+after each PASS result for a check bound to scenarios, call
 `validate_scenario_result` and add findings. Existing report/evidence schemas
-stay exact. After writing `report.json`, write `grace-trace.json` with
-`report_sha256` and `evidence_sha256`.
+stay exact. For GRACE runs the trace projection and report bytes are
+serialized, `grace-trace.json` is published atomically before `report.json`
+with `report_sha256`/`evidence_sha256`, and publication failures remove
+partial/pre-created report/trace files (non-GRACE runs retain existing
+exclusive report behavior).
 
 ## Call stack
 
@@ -334,7 +340,8 @@ main
 main -> verify.run
  -> load policy / validate v2 / validate grace model structure
  -> validate plan/task/playbook/base/evidence inputs
- -> validate_output + clean/protected/scope gates
+ -> validate_output / prefill static GRACE graph for trace
+ -> clean/protected/scope gates
  -> grace_model.check_static (static findings -> BLOCKED reason)
  -> effective_runner_digest
  -> execute checks -> build records
@@ -342,8 +349,8 @@ main -> verify.run
        grace_model.validate_scenario_result
        -> grace_logs.parse_log_file -> grace_logs.evaluate_assertions
  -> drift/coverage/playbook/measure gates
- -> write evidence.json, report.json
- -> grace_model.build_trace -> write grace-trace.json
+ -> write evidence.json
+ -> serialize report + trace; publish grace-trace.json atomically, then report.json
 ```
 
 **`verify.py replay` with GRACE model:**
@@ -352,9 +359,10 @@ main -> verify.run
 main -> verify.run_replay
  -> load policy/validate/load trusted grace model
  -> effective_runner_digest
- -> replay.replay_evidence
+ -> replay.replay_evidence (loads trusted grace model even when policy/catalog/target are preloaded)
     -> schema/drift/effective runner/integrity checks
     -> grace_model.check_static (static findings)
+    -> require every scenario-bound check recorded (else EVIDENCE_INVALID)
     -> re-run recorded checks
     -> for scenario-bound PASS replays: validate_scenario_result (new log)
     -> report status PASS|BLOCKED with existing/new findings
@@ -445,6 +453,17 @@ test proves trusted-model hash binding.
 - `test_measure_and_replay_use_trusted_grace_digest` also proves measurement
   runner binding: a measurement made before a trusted model change is stale
   afterwards; unchanged model passes.
+- Hardening tests — `test_untracked_or_ignored_context_blocks`,
+  `test_context_preserves_crlf_and_size_and_collision`,
+  `test_context_umask_and_ignored_light_context`,
+  `test_context_metadata_code_spans_and_link_validation_branches`,
+  `test_logs_unicode_separators_and_early_line_limit`,
+  `test_trace_rejects_invalid_report_and_binding`,
+  `test_precreated_fake_report_is_replaced_and_trace_directory_fails_safely`,
+  `test_trace_collision_is_replaced_atomically`,
+  `test_trace_directory_collision_leaves_no_report`,
+  `test_policy_self_acceptance_uses_effective_runner`, and
+  `test_ascii_json_outputs_are_valid_json` cover the later audit fixes.
 
 Existing tests changed:
 

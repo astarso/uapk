@@ -20,8 +20,9 @@ rest of the KIT.
   `requirements`, `contracts`, `log_schema`, and `scenarios`. The four model
   paths and `config.json` must be distinct inside the grace directory. The
   context filename is a basename without `/` or `.git`, must not be a Windows
-  device name or use a configured source extension, and defaults to
-  `AGENTS.md`.
+  device name, and defaults to `AGENTS.md`; it must not collide with a module
+  source path (source extensions may include `.md` when the context filename
+  does not collide).
 - `requirements.json`: requirements with unique `id`, `title`, `statement`,
   `priority` (`must`, `should`, or `may`), and `source` (`kind` is
   `prototype` or `document`, `path` is a tracked regular non-symlink UTF-8
@@ -60,8 +61,9 @@ Each header needs `id`, `purpose`, at least one `<keyword>`, and at least one
 `<requirement ref="..."/>`; `<trap>` is optional. Reserved IDs
 `acceptance`/`accepted` are rejected. Headers are limited to 16 KiB, up to
 256 keywords/requirements/traps, and 2048 characters per text field; nested
-XML inside child elements is rejected. The source roots and extensions select
-which tracked files are scanned.
+XML inside child elements and non-whitespace text outside header elements
+are rejected. The source roots and extensions select which tracked files are
+scanned.
 
 Generate or check the managed context block in each module directory:
 
@@ -78,8 +80,12 @@ atomic, and a context filename may not collide with a module source.
 `verify.py run` never writes context files; it blocks stale or missing context
 instead. In `strict` every tracked matching source file must carry a header.
 In `standard` and `strict` every module directory must have a fresh tracked
-context block; `light` checks blocks only when present. Context metadata is
-HTML/Markdown-escaped so header text cannot inject raw markup or extra lines.
+context block. In `light` an absent/unmanaged context is optional, but if a
+managed context block is present in any profile its file must be tracked;
+untracked or ignored generated context is `GRACE_CONTEXT_MISSING`. Context
+metadata is HTML/Markdown-safe so header text cannot inject raw HTML or extra
+lines while identifiers with underscores remain readable; code spans use
+backtick-safe fences.
 
 ## Structured logs and semantic contracts
 
@@ -139,10 +145,12 @@ python3 .agents/tools/grace.py trace --report ../checks-full-01/report.json \
 
 `check` validates the trusted model, graph, sources, coverage, and context
 with exit code `0` or `2`. `graph` projects requirements, modules, checks,
-scenarios, and contracts. `trace` validates any supplied report schema and
-evidence schema/acceptance keys/bindings, then augments the projection with
-evidence and report digests. JSON CLI output is ASCII-escaped so it remains
-valid JSON under restrictive stdout encodings.
+scenarios, and contracts. `trace` validates the full supplied report/check
+schema (including clean PASS checks, no protected changes, nonempty PASS
+checks), evidence schema/acceptance keys, matching report/evidence hashes,
+playbook, excluded paths, and current HEAD commit, then augments the
+projection with evidence and report digests. JSON CLI output is ASCII-escaped
+so it remains valid JSON under restrictive stdout encodings.
 
 `verify.py validate` checks the trusted GRACE model structurally when it is
 present. `verify.py run --profile full`:
@@ -178,7 +186,9 @@ codes remain in force.
 
 1. Agree prototypes and requirements; write their registry and source paths.
 2. Add one module header per tracked module and refresh context with
-   `grace.py context --write`.
+   `grace.py context --write`; stage and commit the generated context files
+   (and other tracked GRACE inputs) before running `check`/`graph`/`verify`,
+   because standard/strict require the context file to be tracked.
 3. Define log events and semantic contracts; bind scenario checks to
    requirements.
 4. Keep policy checks, playbook routes, and measure benches aligned with the
