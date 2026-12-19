@@ -325,7 +325,7 @@ def _anchor_exists(text, anchor):
 def _check_sources(root, model, tracked):
     findings = []
     tracked_set = set(tracked)
-    root = Path(root)
+    root = Path(root).resolve()
     for rid, requirement in sorted(model.requirements.items()):
         if model.config.rigor == 'strict' and requirement.source_kind != 'prototype':
             findings.append(Finding('GRACE_PROTOTYPE_MISSING',
@@ -340,6 +340,8 @@ def _check_sources(root, model, tracked):
             continue
         path = root / text_path(path_rel)
         try:
+            resolved = path.resolve(strict=True)
+            require(resolved.is_relative_to(root), 'source path escapes repository')
             info = path.lstat()
             require(not path.is_symlink() and stat.S_ISREG(info.st_mode),
                     'source is not a regular file')
@@ -388,15 +390,17 @@ def _source_matches(path, config):
 
 
 def scan_modules(root, model, tracked=None):
-    root = Path(root)
+    root = Path(root).resolve()
     paths = tracked_paths(root) if tracked is None else list(tracked)
     modules = {}
     findings = []
     for relative in sorted(path for path in paths if _source_matches(path, model.config)):
         path = root / text_path(relative)
         try:
+            resolved = path.resolve(strict=True)
+            require(resolved.is_relative_to(root), 'source path escapes repository')
             module = grace_context.parse_module_header(path, relative)
-        except ValueError as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             findings.append(Finding('GRACE_GRAPH_INVALID', str(exc), {'path': relative}))
             continue
         if module is None:

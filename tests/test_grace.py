@@ -251,6 +251,42 @@ class GraceTests(unittest.TestCase):
         self.assertEqual(result['reason'], 'GRACE_CONFIG_INVALID')
         self.assertIn('GRACE_CONFIG_INVALID', {item['code'] for item in result['findings']})
 
+    def test_verify_validate_grace_structure_and_unsafe_configs(self):
+        command = [sys.executable, str(KIT_ROOT / '.agents' / 'tools' / 'verify.py'),
+                   '--root', str(self.root), '--policy', str(self.policy_path), 'validate']
+        valid = subprocess.run(command, capture_output=True)
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        self.assertIn(b'State: configured', valid.stdout)
+        config = self.root / '.agents' / 'grace' / 'config.json'
+        contracts = self.root / '.agents' / 'grace' / 'contracts.json'
+        original_config = config.read_bytes()
+        original_contracts = contracts.read_bytes()
+        try:
+            data = json.loads(original_config)
+            data['rigor'] = 'unknown'
+            config.write_text(json.dumps(data))
+            bad = subprocess.run(command, capture_output=True)
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn(b'GRACE_CONFIG_INVALID', bad.stderr)
+            config.write_bytes(original_config)
+            contracts.write_text('[' * 20000 + ']' * 20000)
+            deep = subprocess.run(command, capture_output=True)
+            self.assertEqual(deep.returncode, 2)
+            self.assertIn(b'GRACE_CONFIG_INVALID', deep.stderr)
+            contracts.write_bytes(original_contracts)
+            outside = self.folder / 'outside-config.json'
+            outside.write_bytes(original_config)
+            config.unlink()
+            config.symlink_to(outside)
+            linked = subprocess.run(command, capture_output=True)
+            self.assertEqual(linked.returncode, 2)
+            self.assertIn(b'GRACE_CONFIG_INVALID', linked.stderr)
+        finally:
+            if config.is_symlink():
+                config.unlink()
+            config.write_bytes(original_config)
+            contracts.write_bytes(original_contracts)
+
     def test_grace_check_cli_and_no_bytecode(self):
         env = {key: value for key, value in os.environ.items()
                if key not in ('PYTHONDONTWRITEBYTECODE', 'PYTHONPYCACHEPREFIX')}
@@ -510,7 +546,8 @@ class GraceTests(unittest.TestCase):
                          evidence_paths=[measurement_path])
         self.assertEqual(run['status'], 'PASS', run)
         requirements = trusted / 'grace' / 'requirements.json'
-        data = json.loads(requirements.read_text())
+        original_requirements = requirements.read_text()
+        data = json.loads(original_requirements)
         data['requirements'][0]['statement'] = 'Changed trusted requirement.'
         requirements.write_text(json.dumps(data))
         stale_replay = verify.run_replay(self.root, trusted / 'verification.json',
@@ -523,6 +560,16 @@ class GraceTests(unittest.TestCase):
                                task_id='T-01', evidence_paths=[measurement_path])
         self.assertEqual(stale_run['status'], 'BLOCKED')
         self.assertEqual(stale_run['reason'], 'STALE_EVIDENCE')
+        requirements.write_text(original_requirements)
+        scenarios = trusted / 'grace' / 'scenarios.json'
+        data = json.loads(scenarios.read_text())
+        data['scenarios'][0]['id'] = 'S-002'
+        scenarios.write_text(json.dumps(data))
+        stale_scenario = verify.run_replay(self.root, trusted / 'verification.json',
+                                           self.folder / 'trusted-run' / 'evidence.json',
+                                           self.folder / 'trusted-scenario-replay')
+        self.assertEqual(stale_scenario['status'], 'BLOCKED')
+        self.assertEqual(stale_scenario['reason'], 'STALE_EVIDENCE')
 
     def test_replay_revalidates_scenario_semantics(self):
         external = self.folder / 'external_total.txt'
@@ -565,6 +612,67 @@ class GraceTests(unittest.TestCase):
                 self.assertEqual(grace.check(self.root, self.policy_path), [], rigor)
                 result = self.run_verify(f'profile-{rigor}')
                 self.assertEqual(result['status'], 'PASS', result)
+
+    def test_clean_strict_reference_end_to_end(self):
+        self.set_rigor('strict')
+        self.policy['checks'][0]['argv'] = [
+            sys.executable, '-B', '-c',
+            "from pathlib import Path; raise SystemExit('VALUE = \"good\"' not in Path('src/value.py').read_text())",
+        ]
+        self.policy['checks'][0]['measure'] = {'bench': 'bench/unit.json', 'min_kill_rate': 0.75}
+        self.policy_path.write_text(json.dumps(self.policy))
+        grace.context_write(self.root, self.policy_path)
+        self.refresh_base()
+        self.assertEqual(grace.check(self.root, self.policy_path), [])
+        measurement = verify.run_measure(self.root, self.policy_path, 'unit',
+                                         self.folder / 'strict-measure')
+        self.assertEqual(measurement['status'], 'PASS')
+        measurement_path = self.folder / 'strict-measure' / 'measurement.json'
+        run_out = self.folder / 'strict-run'
+        result = verify.run(self.root, self.policy_path, 'full', self.base, run_out,
+                            plan_path=self.plan_path, task_id='T-01',
+                            evidence_paths=[measurement_path])
+        self.assertEqual(result['status'], 'PASS', result)
+        trace = json.loads((run_out / 'grace-trace.json').read_text())
+        self.assertEqual(trace['rigor'], 'strict')
+        self.assertEqual(trace['status'], 'PASS')
+        self.assertEqual(trace['requirements']['R-001']['modules'],
+                         ['shop.checkout', 'shop.value'])
+        self.assertTrue(trace['requirements']['R-001']['evidence'])
+        replay = verify.run_replay(self.root, self.policy_path, run_out / 'evidence.json',
+                                   self.folder / 'strict-replay')
+        self.assertEqual(replay['status'], 'PASS', replay)
+        decision = {
+            'version': 1, 'kind': 'review-decision', 'reviewer': 'reviewer-1',
+            'decision': 'accepted',
+            'report_sha256': verify.digest_file(run_out / 'report.json'),
+            'sha': result['sha'], 'base': result['base'],
+            'policy_sha256': result['policy_sha256'],
+            'runner_sha256': result['runner_sha256'],
+            'manual_requirements': [{'id': 'R-002', 'decision': 'accepted',
+                                     'note': 'prototype reviewed'}],
+        }
+        decision_path = self.folder / 'strict-decision.json'
+        decision_path.write_text(json.dumps(decision))
+        record = verify.review(run_out / 'report.json', decision_path,
+                               self.folder / 'strict-review', root=self.root)
+        self.assertEqual(record['decision'], 'accepted')
+
+    def test_measure_low_kill_rate_blocks_weak_checker(self):
+        self.policy['checks'][0]['measure'] = {'bench': 'bench/unit.json', 'min_kill_rate': 0.75}
+        self.policy_path.write_text(json.dumps(self.policy))
+        self.refresh_base()
+        measurement = verify.run_measure(self.root, self.policy_path, 'unit',
+                                         self.folder / 'weak-measure')
+        self.assertEqual(measurement['status'], 'FAIL')
+        self.assertEqual(measurement['reason'], 'LOW_KILL_RATE')
+        measurement_path = self.folder / 'weak-measure' / 'measurement.json'
+        result = verify.run(self.root, self.policy_path, 'full', self.base,
+                            self.folder / 'weak-run', plan_path=self.plan_path, task_id='T-01',
+                            evidence_paths=[measurement_path])
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'LOW_KILL_RATE')
+        self.assertIn('LOW_KILL_RATE', {item['code'] for item in result['findings']})
 
     def test_requirement_without_module_or_check_blocks(self):
         requirement = {
@@ -817,10 +925,10 @@ class GraceTests(unittest.TestCase):
         self.assertEqual(module.traps, ('Counterintuitive branch.',))
         html = self.folder / 'component.html'
         html.write_text(
-            '<!-- <grace-module id="ui.component" purpose="UI component">\n'
-            '<!-- <keyword>button</keyword>\n'
-            '<!-- <requirement ref="R-001"/>\n'
-            '<!-- </grace-module>\n')
+            '<!-- <grace-module id="ui.component" purpose="UI component"> -->\n'
+            '<!-- <keyword>button</keyword> -->\n'
+            '<!-- <requirement ref="R-001"/> -->\n'
+            '<!-- </grace-module> -->\n')
         self.assertEqual(grace_context.parse_module_header(html, 'component.html').id, 'ui.component')
         for name, content in (
             ('no-close.js', '// <grace-module id="x" purpose="x">\n'),

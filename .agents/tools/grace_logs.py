@@ -20,6 +20,10 @@ MAX_EVENTS = 2048
 PATH = re.compile(r'[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\Z')
 
 
+def _valid_path(value):
+    return isinstance(value, str) and len(value) <= 256 and PATH.fullmatch(value) is not None
+
+
 @dataclass(frozen=True)
 class EventSpec:
     classifiers: dict[str, str]
@@ -36,7 +40,7 @@ class LogSchema:
 def _validate_match(value, label):
     require(isinstance(value, dict) and value, f'{label}: match must be a nonempty object')
     for path, expected in value.items():
-        require(isinstance(path, str) and PATH.fullmatch(path), f'{label}: invalid match path')
+        require(_valid_path(path), f'{label}: invalid match path')
         valid = (expected is None or isinstance(expected, (str, bool, int)) or
                  (isinstance(expected, float) and math.isfinite(expected)))
         require(valid, f'{label}: match values must be JSON scalars')
@@ -69,7 +73,7 @@ def validate_log_schema(data):
         required_data = spec['required_data']
         require(isinstance(required_data, list) and len(required_data) <= 256,
                 f'Log event {name}: required_data must be a list')
-        require(all(isinstance(path, str) and PATH.fullmatch(path) for path in required_data),
+        require(all(_valid_path(path) for path in required_data),
                 f'Log event {name}: invalid required_data path')
         require(len(set(required_data)) == len(required_data),
                 f'Log event {name}: duplicate required_data path')
@@ -123,7 +127,7 @@ def _lookup_path(container, path):
                 return False, None
             value = value[part]
         elif isinstance(value, list):
-            if not part.isdigit():
+            if not part.isdigit() or len(part) > 9:
                 return False, None
             index = int(part)
             if index >= len(value):

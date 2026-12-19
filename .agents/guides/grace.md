@@ -160,7 +160,9 @@ codes remain in force.
 GRACE is a practical semantic and process mechanism, not a formal proof
 assistant or Lean-style verifier. Hashes bind artifacts but are not
 signatures; reviewer identity remains procedural; commands and logs remain
-only as trustworthy as the project's configured checks and producers. Keep
-trusted GRACE files in the protected policy baseline, keep secrets out of
-logs, and run untrusted project commands in an isolated environment. No
+only as trustworthy as the project's configured checks and producers.
+Generated context is derived from tracked module headers and trusted model
+links, so review header/context changes as carefully as code. Keep trusted
+GRACE files in the protected policy baseline, keep secrets out of logs, and
+run untrusted project commands in an isolated environment. No
 network, database, or third-party package is required.

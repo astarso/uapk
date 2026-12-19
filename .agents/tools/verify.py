@@ -115,7 +115,7 @@ def _artifact_exclusions_valid(root, artifact):
 
 
 def _write_blocked_report(root, output, profile, base, policy_hash, finding, *, task_id=None,
-                          playbook=None, manual=None, checks=None, reason=None):
+                          playbook=None, manual=None, checks=None, reason=None, findings=None):
     target = head(root)
     try:
         code_sha256 = git_tree_digest(root, target, [])
@@ -126,6 +126,7 @@ def _write_blocked_report(root, output, profile, base, policy_hash, finding, *, 
     directory = output.stat()
     not_run = [{'id': item['id'], 'status': 'NOT_RUN', 'reason': reason or finding.code,
                 'exit_code': None} for item in (checks or {}).values()]
+    blocked_findings = [item.as_dict() for item in findings] if findings is not None else [finding.as_dict()]
     report = {'version': REPORT_VERSION, 'scope': 'machine-checks-only', 'profile': profile,
               'sha': target, 'base': base, 'code_sha256': code_sha256, 'policy_sha256': policy_hash,
               'runner_sha256': runner_sha256,
@@ -133,7 +134,7 @@ def _write_blocked_report(root, output, profile, base, policy_hash, finding, *, 
               else {'id': 'none', 'sha256': '0' * 64},
               'task': task_id if identifier(task_id) else 'none', 'excluded_paths': [],
               'started_at': utc(), 'status': 'BLOCKED', 'reason': reason or finding.code,
-              'findings': [finding.as_dict()], 'checks': not_run,
+              'findings': blocked_findings, 'checks': not_run,
               'manual_requirements': manual or [], 'protected_changes': [],
               'integration_authorized': False, 'evidence_sha256': None, 'finished_at': utc()}
     check_output_dir(output, directory)

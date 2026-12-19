@@ -388,46 +388,62 @@ test proves trusted-model hash binding.
   with measurement passes, `replay` passes, `review` accepts with manual
   requirement decision, `grace-trace.json` links R-001→module/checks/scenario/
   contract and record log hashes.
-- `test_light_allows_partial_links_and_standard_requires_completeness` —
-  profile matrix: light permits declared-only graph; standard rejects missing
-  module/check/scenario/contract; strict adds prototype/source-header rules.
-- `test_verify_validate_checks_grace_structure` — `verify.py validate`
-  accepts structurally valid grace config and rejects malformed/unsafe config.
-- `test_requirement_without_module_or_check_blocks` — planted violation 1.
+- `test_standard_and_strict_clean_profiles_pass` and
+  `test_light_clean_check_and_run` — clean profile matrix; `light` permits
+  declared-only links while `standard`/`strict` exercise context, coverage,
+  prototype, and source-header rules.
+- `test_verify_validate_grace_structure_and_unsafe_configs` — `verify.py
+  validate` accepts structurally valid grace config and rejects invalid
+  profile, deeply nested JSON, and symlinked/escaping trusted config.
+- `test_requirement_without_module_or_check_blocks` — planted violation 1
+  and `light` vs `standard` completeness difference.
 - `test_broken_header_requirement_link_blocks` — planted violation 2.
-- `test_wrong_business_log_value_fails_contract_even_when_check_passes` —
-  planted violation 3 (`GRACE_CONTRACT_FAILED`, check itself PASS).
+- `test_scenario_wrong_business_value_contract_fails` — planted violation 3
+  (`GRACE_CONTRACT_FAILED`, check itself PASS).
 - `test_stale_contract_after_behavior_change_blocks` — planted violation 4.
-- `test_scenario_log_missing_required_event_fails_contract` — planted
-  violation 5.
+- `test_scenario_missing_required_event_contract_fails` — planted violation 5.
 - `test_tampered_context_block_blocks` — planted violation 6
   (`GRACE_CONTEXT_STALE`).
-- `test_log_missing_required_classifier_blocks` — planted violation 7.
-- `test_log_classifier_event_mismatch_blocks` — planted violation 8.
-- `test_strict_missing_prototype_source_blocks` — planted violation 9 and
-  anchor resolution.
-- `test_evidence_stale_after_trusted_requirement_or_scenario_change` —
-  planted violation 10 (`STALE_EVIDENCE` from effective runner digest).
+- `test_scenario_log_missing_classifier_invalid` — planted violation 7.
+- `test_scenario_log_classifier_event_mismatch_invalid` — planted violation 8.
+- `test_strict_missing_prototype_source_blocks` and
+  `test_prototype_path_and_anchor_missing_blocks` — planted violation 9,
+  missing paths, and anchor resolution.
+- `test_measure_and_replay_use_trusted_grace_digest` — planted violation 10:
+  trusted requirement and scenario changes stale evidence/measurements through
+  the effective runner digest; measurement made before the change passes only
+  while trusted.
 - `test_measure_low_kill_rate_blocks_weak_checker` — planted violation 11
   (`measure` FAIL `LOW_KILL_RATE`; full verify blocks).
-- `test_header_change_without_context_refresh_blocks` — planted violation 12.
-- `test_context_write_preserves_user_content_and_is_idempotent` — managed
-  block merge, user text outside preserved, repeated write no change.
-- `test_header_parser_handles_comment_prefixes_and_rejects_malformed_xml` —
-  `#`, `//`, `<!--` prefixes; bad/duplicate/oversized headers.
-- `test_grace_cli_check_graph_trace_and_context` — CLI exit codes/JSON/Markdown
-  output and no bytecode writes.
-- `test_grace_logs_cli_validate_and_summarize` — valid/invalid logs and
-  deterministic summary counts.
-- `test_grace_config_invalid_and_unsafe_inputs` — wrong schema/version,
-  symlink/deep/oversized JSON, bad extensions/roots/assertions/log schema,
-  log symlink/size/line limits, and `GRACE_CONFIG_INVALID` blocked report.
+- `test_header_change_without_context_refresh_blocks` — planted violation 12;
+  `test_orphan_context_block_blocks`, `test_context_missing_in_standard_blocks`,
+  and `test_strict_source_header_coverage_requires_header` cover context
+  divergence and profile coverage.
+- `test_bad_grace_config_blocks_verify_run`, `test_trusted_model_hash_and_runner_digest`,
+  and `test_grace_check_cli_and_no_bytecode` — config blocking, digest
+  binding, CLI exit codes, and bytecode-free execution.
+- `test_context_write_preserves_user_content_and_is_idempotent`,
+  `test_header_parser_handles_comment_prefixes_and_rejects_malformed_xml`,
+  and `test_context_cli_write_and_check_without_bytecode` — context merge,
+  XML/comment parsing, malformed/oversized headers, and CLI no-bytecode.
+- `test_logs_parser_valid_and_classifier_errors`,
+  `test_logs_assertions_and_summary`, `test_logs_cli_validate_and_summarize`,
+  and `test_logs_schema_and_assertion_validation_and_limits` — JSONL parser,
+  classifiers, assertions, summary, schema/assertion validation, log
+  symlink/size/line limits.
+- `test_scenario_log_skipped_when_check_fails`,
+  `test_broken_scenario_contract_link_blocks`,
+  `test_unreferenced_contract_in_standard_blocks`, and
+  `test_scenario_check_must_be_full_tier_in_standard` — scenario link,
+  profile, and failure-mode coverage.
 - `test_replay_revalidates_scenario_semantics` — external control changes log
   values while exit code stays PASS; replay blocks `GRACE_CONTRACT_FAILED`.
-- `test_trace_includes_digests_and_no_acceptance_fields` — trace doesn't
-  invent acceptance and binds report/evidence digests.
-- `test_measurement_runner_hash_uses_trusted_grace_model` — measurement made
-  before trusted model change is stale afterwards; unchanged model passes.
+- `test_graph_trace_cli_and_verify_trace_artifact` — graph JSON/Markdown, trace
+  CLI/API, report/evidence digests, requirement links/log hashes, and no
+  acceptance fields.
+- `test_measure_and_replay_use_trusted_grace_digest` also proves measurement
+  runner binding: a measurement made before a trusted model change is stale
+  afterwards; unchanged model passes.
 
 Existing tests changed:
 

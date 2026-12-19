@@ -54,7 +54,7 @@ def parse_module_header(path, relative_path):
         raise ValueError(f'{relative_path}: XML declarations are not allowed in module headers')
     parts = []
     for line in text.splitlines():
-        stripped = line.strip()
+        stripped = line.strip().replace('<!--', '').replace('-->', '')
         first = 0
         while True:
             first = stripped.find('<', first)
@@ -217,8 +217,18 @@ def _read_context(path):
         raise ValueError(f'Cannot read context file {path}: {exc}') from exc
 
 
+def _within_root(root, path, relative):
+    try:
+        resolved = path.resolve(strict=True)
+    except FileNotFoundError:
+        return
+    if not resolved.is_relative_to(root):
+        raise ValueError(f'Context path escapes repository: {relative}')
+
+
 def validate_context(root, filename, rigor, modules, graph):
     root = Path(root)
+    root_resolved = root.resolve()
     findings = []
     groups = group_module_directories(modules)
     blocks = {}
@@ -228,6 +238,7 @@ def validate_context(root, filename, rigor, modules, graph):
         relative = filename if directory == '.' else f'{directory}/{filename}'
         path = root / text_path(relative)
         try:
+            _within_root(root_resolved, path, relative)
             existing = _read_context(path)
         except (OSError, ValueError) as exc:
             findings.append(Finding('GRACE_CONTEXT_STALE', str(exc),
@@ -263,6 +274,7 @@ def validate_context(root, filename, rigor, modules, graph):
             continue
         path = root / text_path(relative)
         try:
+            _within_root(root_resolved, path, relative)
             existing = _read_context(path)
         except (OSError, ValueError):
             continue
