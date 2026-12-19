@@ -297,14 +297,37 @@ def _cleanup_grace_outputs_inner(output, directory, parent_mode):
                 raise RuntimeError('Cannot clean up GRACE output files')
 
 
-def _cleanup_grace_outputs(output, directory, parent_mode=None, parent_directory=None):
-    parent = output.parent
+def _inspect_output_parent_path(output):
+    path = output.parent.absolute()
+    current = Path(path.anchor)
     try:
-        parent_info = parent.lstat()
-    except FileNotFoundError:
-        return
+        info = current.lstat()
     except OSError as exc:
         raise RuntimeError('Cannot inspect GRACE output parent') from exc
+    for part in path.parts[1:]:
+        candidate = current / part
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise RuntimeError('Cannot inspect GRACE output parent') from exc
+        if candidate != path:
+            if stat.S_ISLNK(info.st_mode):
+                _remove_output_entry(candidate, None)
+                raise RuntimeError('GRACE output parent has a symlinked ancestor')
+            if not stat.S_ISDIR(info.st_mode):
+                _remove_output_entry(candidate, None)
+                raise RuntimeError('GRACE output parent has a non-directory ancestor')
+        current = candidate
+    return info
+
+
+def _cleanup_grace_outputs(output, directory, parent_mode=None, parent_directory=None):
+    parent = output.parent
+    parent_info = _inspect_output_parent_path(output)
+    if parent_info is None:
+        return
     if not stat.S_ISDIR(parent_info.st_mode):
         _remove_output_entry(parent, None)
         raise RuntimeError('GRACE output parent was replaced')

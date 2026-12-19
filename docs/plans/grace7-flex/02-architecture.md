@@ -152,10 +152,11 @@ to the candidate repository root.
    `report.json` are published atomically in that order, and publication
    failure attempts to clean up all three output files (restoring parent
    permissions for a user-owned directory replacement, refusing to traverse a
-   symlinked or non-directory parent, and quarantining a replaced output path
-   when an in-place unlink is impossible); cleanup raises if the output path
-   cannot be inspected or cleaned. Without a grace config, the flow is
-   unchanged.
+   symlinked or non-directory parent or any symlinked ancestor (removing the
+   replaced component without following it), and quarantining a replaced
+   output path when an in-place unlink is impossible); cleanup raises if the
+   output path cannot be inspected or cleaned. Without a grace config, the
+   flow is unchanged.
 4. **Replay:** `verify.py replay` reloads policy, playbooks, and trusted grace
    model with the effective runner digest (including direct API calls with
    preloaded policy/catalog/target); evidence must record every

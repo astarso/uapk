@@ -473,9 +473,10 @@ test proves trusted-model hash binding.
   `test_replaced_output_directory_leaves_no_fake_report`,
   `test_symlink_replaced_output_directory_leaves_no_fake_report`,
   `test_readonly_output_cleanup_leaves_no_fake_report`,
-  `test_cleanup_replaced_unreadable_parent_and_inspect_failure`, and
-  `test_cleanup_symlinked_or_file_replaced_parent_does_not_touch_target` cover
-  the later audit fixes.
+  `test_cleanup_replaced_unreadable_parent_and_inspect_failure`,
+  `test_cleanup_symlinked_or_file_replaced_parent_does_not_touch_target`, and
+  `test_cleanup_symlinked_ancestor_of_parent_does_not_touch_target` cover the
+  later audit fixes.
 
 Existing tests changed:
 

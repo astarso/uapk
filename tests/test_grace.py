@@ -1405,6 +1405,32 @@ class GraceTests(unittest.TestCase):
             self.assertEqual(fake_report.read_text(), '{"status": "PASS"}')
             self.assertEqual(precious.read_text(), 'keep')
 
+    def test_cleanup_symlinked_ancestor_of_parent_does_not_touch_target(self):
+        ancestor = self.folder / 'ancestor-parent-replaced'
+        parent = ancestor / 'parent'
+        out = parent / 'out'
+        out.mkdir(parents=True)
+        directory = out.stat()
+        old_parent = parent.stat()
+        parent_mode = stat.S_IMODE(old_parent.st_mode)
+        moved = self.folder / 'ancestor-parent-moved'
+        ancestor.rename(moved)
+        target = self.folder / 'ancestor-unrelated-target'
+        (target / 'parent' / 'out').mkdir(parents=True)
+        fake_report = target / 'parent' / 'out' / 'report.json'
+        precious = target / 'parent' / 'out' / 'precious.txt'
+        fake_report.write_text('{"status": "PASS"}')
+        precious.write_text('KEEP')
+        target_mode = stat.S_IMODE((target / 'parent').stat().st_mode)
+        ancestor.symlink_to(target, target_is_directory=True)
+        with self.assertRaisesRegex(RuntimeError, 'symlinked ancestor'):
+            verify._cleanup_grace_outputs(out, directory, parent_mode=parent_mode,
+                                          parent_directory=old_parent)
+        self.assertFalse(ancestor.exists() or ancestor.is_symlink())
+        self.assertEqual(fake_report.read_text(), '{"status": "PASS"}')
+        self.assertEqual(precious.read_text(), 'KEEP')
+        self.assertEqual(stat.S_IMODE((target / 'parent').stat().st_mode), target_mode)
+
     def test_evidence_directory_collision_leaves_no_report(self):
         out = self.folder / 'evidence-dir-attack'
         legit = self.run_verify('legit-for-evidence-dir')
