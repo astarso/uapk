@@ -25,44 +25,44 @@
   guards, symlinked temp/parent paths, gitlink staging, submodules, mode/type
   code hash, docs/examples/tests).
 - Independent acceptance: three separate reviewer sessions (requirements,
-  adversarial code/security, docs/install/CLI) confirmed final code commit
-  `7693991` and handoff `5884b6c` with verdict **ACCEPT** after multiple
-  remediation rounds. One non-blocking documentation NIT remains recorded:
-  the guides do not explicitly mention that bench mutant IDs `acceptance` and
-  `accepted` (case-insensitive) are rejected because they become measurement
-  hash keys subject to self-acceptance rejection.
-- Remaining work: none in implementation; owner-authorized merge is pending.
-  No formal `verify.py review` artifact was produced for this repository because
-  its own policy remains `draft`; the owner retains merge authority.
+  adversarial code/security, docs/install/CLI) re-reviewed through multiple
+  remediation rounds. On `fed772a` the requirements and adversarial reviewers
+  returned **ACCEPT** with no remaining issues. The docs reviewer found only
+  that this handoff still described a resolved reserved-mutant-ID NIT; the
+  guides now document that `acceptance`/`accepted` mutant IDs
+  (case-insensitive) are reserved and `measure` reports a specific error. This
+  handoff update corrects the stale record and is pending the docs reviewer's
+  confirmation.
+- Remaining work: owner-authorized merge; no implementation, test, or
+  documentation defects are known.
 
 ## Repository state
 
 - Working directory: `/home/astarso/Документы/kit/uapk-main`.
 - Branch: `feat/poteto-grace`.
-- Implementation commit: `7693991` (`Reject acceptance-named mutant IDs and
-  self-acceptance keys in excluded blobs`).
-- Earlier implementation commits: `586c17a`, `c086ecb`, `a2d1ac5`, `c58034b`,
-  `ac8a3cb`, `8c6d3d7`, `c8fd93d`, `8b1003c`, `590bd92`, `04328e9`.
+- Implementation commit: `fed772a1f6dd0798754edce57da9bd773404d3ad`
+  (`Document reserved bench mutant IDs and clarify error message`).
+- Earlier implementation commits: `78b706b`, `5884b6c`, `7693991`, `586c17a`,
+  `c086ecb`, `a2d1ac5`, `c58034b`, `ac8a3cb`, `8c6d3d7`, `c8fd93d`, `8b1003c`,
+  `590bd92`, `04328e9`.
 - Initial `main` commit: `7393927` (`Initial snapshot of the project`).
 - No remote is configured; nothing was pushed or published.
-- Uncommitted changes: none; the final handoff acceptance update is committed
-  separately as a docs-only record on top of `5884b6c`.
+- Uncommitted changes: none; final acceptance record updates are committed as
+  docs-only records.
 - Other contributors: none known; worktree is clean.
 
 ## Resuming work
 
 - Requirements: Python 3.10+ and Git, standard library only.
-- Verification commands and actual results on commit `7693991`:
-  - `python3 -B -m unittest` -> 203 tests ran, OK (32.416 s).
+- Verification commands and actual results on commit `fed772a`:
+  - `python3 -B -m unittest` -> 203 tests ran, OK (31.695 s).
   - `python3 -B .agents/tools/adr.py check` -> `Structure OK for 1 decisions.
     Facts and implementation remain unverified.`
   - `sha256sum -c SHA256SUMS.txt --quiet` -> OK.
   - `python3 -B .agents/tools/verify.py validate` on the repository's draft
     policy -> exit 2 with `Valid structure. State: draft` (expected for draft).
 - Skipped/pending checks: no CI was run (CI not configured; local only).
-  Final independent verdicts on `7693991`/`5884b6c` are ACCEPT from all three
-  reviewer sessions. ADR-0001 remains `accepted` as an owner-approved decision
-  with `Implementation: IMPLEMENTED`, not `VERIFIED`; the implementing agent
-  does not self-accept or merge.
-- Next step: owner reviews the handoff and authorizes merge to `main`; merge
-  only after that owner authorization.
+  No functional, test, or documentation defects remain known; ADR-0001 is
+  `accepted` as an owner-approved decision with `Implementation: IMPLEMENTED`.
+- Next step: docs reviewer confirms this corrected handoff, final acceptance
+  record is added, and the owner decides local merge to `main`.
