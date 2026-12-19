@@ -24,8 +24,16 @@
   acceptance keys, full-report/review check schema, review output and API
   guards, symlinked temp/parent paths, gitlink staging, submodules, mode/type
   code hash, docs/examples/tests).
-- Remaining work: final confirmation of `7693991` and owner-authorized merge;
-  no implementation work is pending.
+- Independent acceptance: three separate reviewer sessions (requirements,
+  adversarial code/security, docs/install/CLI) confirmed final code commit
+  `7693991` and handoff `5884b6c` with verdict **ACCEPT** after multiple
+  remediation rounds. One non-blocking documentation NIT remains recorded:
+  the guides do not explicitly mention that bench mutant IDs `acceptance` and
+  `accepted` (case-insensitive) are rejected because they become measurement
+  hash keys subject to self-acceptance rejection.
+- Remaining work: none in implementation; owner-authorized merge is pending.
+  No formal `verify.py review` artifact was produced for this repository because
+  its own policy remains `draft`; the owner retains merge authority.
 
 ## Repository state
 
@@ -37,8 +45,8 @@
   `ac8a3cb`, `8c6d3d7`, `c8fd93d`, `8b1003c`, `590bd92`, `04328e9`.
 - Initial `main` commit: `7393927` (`Initial snapshot of the project`).
 - No remote is configured; nothing was pushed or published.
-- Uncommitted changes: none at the time of this handoff; this file update is
-  committed separately as a docs-only record.
+- Uncommitted changes: none; the final handoff acceptance update is committed
+  separately as a docs-only record on top of `5884b6c`.
 - Other contributors: none known; worktree is clean.
 
 ## Resuming work
@@ -52,12 +60,9 @@
   - `python3 -B .agents/tools/verify.py validate` on the repository's draft
     policy -> exit 2 with `Valid structure. State: draft` (expected for draft).
 - Skipped/pending checks: no CI was run (CI not configured; local only).
-  Independent reviewers' verdicts on `586c17a` were ACCEPT (docs) and ACCEPT
-  (requirements), with adversarial review raising one minor acceptance-key
-  omission in excluded blob validation that was fixed in `7693991`.
-  Acceptance must not be marked accepted by the implementing agent. ADR-0001
-  is `accepted` as an owner-approved decision with `Implementation:
-  IMPLEMENTED`, not `VERIFIED`.
-- Next step: final confirmation of `7693991` and the docs-only handoff commit,
-  then owner-authorized merge; merge to `main` only after independent
-  acceptance and owner authorization.
+  Final independent verdicts on `7693991`/`5884b6c` are ACCEPT from all three
+  reviewer sessions. ADR-0001 remains `accepted` as an owner-approved decision
+  with `Implementation: IMPLEMENTED`, not `VERIFIED`; the implementing agent
+  does not self-accept or merge.
+- Next step: owner reviews the handoff and authorizes merge to `main`; merge
+  only after that owner authorization.
