@@ -3,9 +3,11 @@
 from dataclasses import dataclass
 from pathlib import Path
 import re
+import stat
 
-from kit_common import (Finding, RUNTIME_MODULES, identifier, keys, literal_path, load, nonempty, require,
-                        runner_digest, sha256_bytes, sha256_json, text_path, tracked_paths)
+from kit_common import (Finding, MAX_JSON, RUNTIME_MODULES, identifier, keys, literal_path, load,
+                        nonempty, require, runner_digest, sha256_bytes, sha256_json, text_path,
+                        tracked_paths)
 import grace_context
 import grace_logs
 
@@ -139,7 +141,7 @@ def _parse_requirements(data):
         require(isinstance(source['path'], str) and literal_path(source['path']), f'{rid}: invalid source path')
         anchor = source.get('anchor')
         if anchor is not None:
-            require(nonempty(anchor), f'{rid}: invalid source anchor')
+            require(nonempty(anchor) and anchor.strip() != '#', f'{rid}: invalid source anchor')
         result[rid] = Requirement(rid, item['title'].strip(), item['statement'].strip(), item['priority'],
                                   source['kind'], source['path'], anchor)
     return result
@@ -243,6 +245,7 @@ def effective_runner_digest(tools_dir, policy_path, model=None, modules=RUNTIME_
 def validate_trusted_links(model, policy):
     findings = []
     policy_checks = {item['id']: item for item in policy['checks']}
+    policy_requirements = {item['id']: item for item in policy['requirements']}
     for cid, contract in sorted(model.contracts.items()):
         if contract.requirement not in model.requirements:
             findings.append(Finding('GRACE_GRAPH_INVALID',
@@ -269,12 +272,111 @@ def validate_trusted_links(model, policy):
             findings.append(Finding('GRACE_GRAPH_INVALID',
                                     f'Scenario {sid} references unknown check {scenario.check}',
                                     {'scenario': sid, 'check': scenario.check}))
-        elif scenario.requirement not in check['requirements']:
-            findings.append(Finding('GRACE_GRAPH_INVALID',
-                                    f'Scenario {sid} check {scenario.check} does not link requirement '
-                                    f'{scenario.requirement}',
-                                    {'scenario': sid, 'check': scenario.check,
-                                     'requirement': scenario.requirement}))
+        else:
+            if scenario.requirement not in check['requirements']:
+                findings.append(Finding('GRACE_GRAPH_INVALID',
+                                        f'Scenario {sid} check {scenario.check} does not link requirement '
+                                        f'{scenario.requirement}',
+                                        {'scenario': sid, 'check': scenario.check,
+                                         'requirement': scenario.requirement}))
+            if model.config.rigor in ('standard', 'strict') and check['tier'] != 'full':
+                findings.append(Finding('GRACE_GRAPH_INVALID',
+                                        f'Scenario {sid} check {scenario.check} must be full tier',
+                                        {'scenario': sid, 'check': scenario.check}))
+    if model.config.rigor in ('standard', 'strict'):
+        for pid in sorted(policy_requirements):
+            if pid not in model.requirements:
+                findings.append(Finding('GRACE_GRAPH_INVALID',
+                                        f'Policy requirement {pid} is missing from the GRACE registry',
+                                        {'requirement': pid}))
+        for rid in sorted(model.requirements):
+            if rid not in policy_requirements:
+                findings.append(Finding('GRACE_REQUIREMENT_UNLINKED',
+                                        f'Requirement {rid} is not declared in the policy',
+                                        {'requirement': rid}))
+        referenced = {cid for scenario in model.scenarios.values() for cid in scenario.contracts}
+        for cid in sorted(model.contracts):
+            if cid not in referenced:
+                findings.append(Finding('GRACE_REQUIREMENT_UNLINKED',
+                                        f'Contract {cid} is not referenced by any scenario',
+                                        {'contract': cid}))
+    return findings
+
+
+def _slugify_heading(value):
+    value = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', value)
+    value = value.replace('`', '').strip().lower()
+    value = re.sub(r'[^\w\s-]', '', value)
+    return re.sub(r'\s+', '-', value)
+
+
+def _anchor_exists(text, anchor):
+    if anchor.startswith('#'):
+        target = anchor[1:]
+        for line in text.splitlines():
+            match = re.match(r'^#{1,6}\s+(.*)$', line.strip())
+            if match and _slugify_heading(match.group(1)) == target:
+                return True
+        pattern = r'''(?:^|\s)(?:id|name)\s*=\s*["']''' + re.escape(target) + r'''["']'''
+        return re.search(pattern, text, re.I) is not None
+    return anchor in text
+
+
+def _check_sources(root, model, tracked):
+    findings = []
+    tracked_set = set(tracked)
+    root = Path(root)
+    for rid, requirement in sorted(model.requirements.items()):
+        if model.config.rigor == 'strict' and requirement.source_kind != 'prototype':
+            findings.append(Finding('GRACE_PROTOTYPE_MISSING',
+                                    f'Requirement {rid} requires a prototype source in strict profile',
+                                    {'requirement': rid, 'source_kind': requirement.source_kind}))
+            continue
+        path_rel = requirement.source_path
+        if path_rel not in tracked_set:
+            findings.append(Finding('GRACE_PROTOTYPE_MISSING',
+                                    f'Requirement {rid} source is not tracked: {path_rel}',
+                                    {'requirement': rid, 'path': path_rel}))
+            continue
+        path = root / text_path(path_rel)
+        try:
+            info = path.lstat()
+            require(not path.is_symlink() and stat.S_ISREG(info.st_mode),
+                    'source is not a regular file')
+            require(info.st_size <= MAX_JSON, 'source exceeds 4 MiB')
+            text = path.read_text(encoding='utf-8')
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            findings.append(Finding('GRACE_PROTOTYPE_MISSING',
+                                    f'Requirement {rid} source cannot be read: {exc}',
+                                    {'requirement': rid, 'path': path_rel}))
+            continue
+        anchor = requirement.source_anchor
+        if anchor is not None and not _anchor_exists(text, anchor):
+            findings.append(Finding('GRACE_PROTOTYPE_MISSING',
+                                    f'Requirement {rid} source anchor is unresolved: {anchor}',
+                                    {'requirement': rid, 'path': path_rel, 'anchor': anchor}))
+    return findings
+
+
+def _check_coverage(model, policy, graph):
+    if model.config.rigor not in ('standard', 'strict'):
+        return []
+    policy_requirements = {item['id']: item for item in policy['requirements']}
+    findings = []
+    for rid in sorted(model.requirements):
+        entry = graph['requirements'].get(rid, {})
+        if not entry.get('modules'):
+            findings.append(Finding('GRACE_REQUIREMENT_UNLINKED',
+                                    f'Requirement {rid} has no linked module',
+                                    {'requirement': rid, 'link': 'module'}))
+        policy_item = policy_requirements.get(rid)
+        if policy_item is None or policy_item['method'] != 'machine':
+            continue
+        for link, label in (('checks', 'check'), ('scenarios', 'scenario'), ('contracts', 'contract')):
+            if not entry.get(link):
+                findings.append(Finding('GRACE_REQUIREMENT_UNLINKED',
+                                        f'Requirement {rid} has no linked {label}',
+                                        {'requirement': rid, 'link': label}))
     return findings
 
 
@@ -376,6 +478,8 @@ def check_static(root, policy, model):
     modules, findings = scan_modules(root, model, tracked)
     findings.extend(validate_trusted_links(model, policy))
     graph = build_graph(model, policy, modules)
+    findings.extend(_check_sources(root, model, tracked))
+    findings.extend(_check_coverage(model, policy, graph))
     findings.extend(grace_context.validate_context(root, model.config.context_filename,
                                                    model.config.rigor, modules, graph))
     return findings, modules, graph

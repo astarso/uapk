@@ -555,6 +555,132 @@ class GraceTests(unittest.TestCase):
         self.assertEqual(replay['reason'], 'GRACE_CONTRACT_FAILED')
         self.assertIn('GRACE_CONTRACT_FAILED', {item['code'] for item in replay['findings']})
 
+    def test_standard_and_strict_clean_profiles_pass(self):
+        for rigor in ('standard', 'strict'):
+            with self.subTest(rigor=rigor):
+                self.set_rigor(rigor)
+                grace.context_write(self.root, self.policy_path)
+                self.refresh_base()
+                self.assertEqual(grace.check(self.root, self.policy_path), [], rigor)
+                result = self.run_verify(f'profile-{rigor}')
+                self.assertEqual(result['status'], 'PASS', result)
+
+    def test_requirement_without_module_or_check_blocks(self):
+        requirement = {
+            'id': 'R-003', 'title': 'Unlinked requirement',
+            'statement': 'This requirement has no module.', 'priority': 'should',
+            'source': {'kind': 'prototype', 'path': 'prototypes/checkout.md',
+                       'anchor': '#checkout-total'},
+        }
+        requirements_path = self.root / '.agents' / 'grace' / 'requirements.json'
+        data = json.loads(requirements_path.read_text())
+        data['requirements'].append(requirement)
+        requirements_path.write_text(json.dumps(data))
+        self.policy['requirements'].append({
+            'id': 'R-003', 'source': 'prototypes/checkout.md#checkout-total',
+            'description': 'Unlinked requirement', 'method': 'manual'})
+        self.policy_path.write_text(json.dumps(self.policy))
+        self.refresh_base()
+        self.assertEqual(grace.check(self.root, self.policy_path), [])
+        self.assertEqual(self.run_verify('light-unlinked')['status'], 'PASS')
+        self.set_rigor('standard')
+        grace.context_write(self.root, self.policy_path)
+        self.refresh_base()
+        findings = grace.check(self.root, self.policy_path)
+        self.assertIn('GRACE_REQUIREMENT_UNLINKED', {item.code for item in findings})
+        self.assertTrue(any(item.where.get('requirement') == 'R-003' for item in findings))
+        result = self.run_verify('standard-unlinked')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_REQUIREMENT_UNLINKED')
+
+    def test_strict_missing_prototype_source_blocks(self):
+        self.set_rigor('strict')
+        grace.context_write(self.root, self.policy_path)
+        requirements_path = self.root / '.agents' / 'grace' / 'requirements.json'
+        data = json.loads(requirements_path.read_text())
+        data['requirements'][1]['source']['kind'] = 'document'
+        requirements_path.write_text(json.dumps(data))
+        self.refresh_base()
+        findings = grace.check(self.root, self.policy_path)
+        self.assertIn('GRACE_PROTOTYPE_MISSING', {item.code for item in findings})
+        result = self.run_verify('strict-document')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_PROTOTYPE_MISSING')
+
+    def test_prototype_path_and_anchor_missing_blocks(self):
+        requirements_path = self.root / '.agents' / 'grace' / 'requirements.json'
+        original = json.loads(requirements_path.read_text())
+        data = json.loads(json.dumps(original))
+        data['requirements'][0]['source']['path'] = 'prototypes/missing.md'
+        requirements_path.write_text(json.dumps(data))
+        self.refresh_base()
+        self.assertIn('GRACE_PROTOTYPE_MISSING', {item.code for item in grace.check(self.root, self.policy_path)})
+        data = json.loads(json.dumps(original))
+        data['requirements'][0]['source']['anchor'] = '#missing-anchor'
+        requirements_path.write_text(json.dumps(data))
+        self.refresh_base()
+        findings = grace.check(self.root, self.policy_path)
+        self.assertIn('GRACE_PROTOTYPE_MISSING', {item.code for item in findings})
+        self.assertTrue(any('anchor' in item.message for item in findings))
+
+    def test_stale_contract_after_behavior_change_blocks(self):
+        (self.root / 'scripts' / 'e2e_checkout.py').write_text(
+            'import json, runpy\n'
+            'total = runpy.run_path("src/shop.py")["total"]()\n'
+            'events = [\n'
+            '    {"version": 1, "timestamp": "2026-12-19T00:00:00+00:00", "level": "info",\n'
+            '     "event": "checkout.started",\n'
+            '     "classifiers": {"domain": "billing", "aggregate": "checkout",\n'
+            '                     "action": "started", "outcome": "success"},\n'
+            '     "data": {"cart": "c1"}},\n'
+            '    {"version": 1, "timestamp": "2026-12-19T00:00:00+00:00", "level": "info",\n'
+            '     "event": "checkout.computed",\n'
+            '     "classifiers": {"domain": "billing", "aggregate": "checkout",\n'
+            '                     "action": "computed", "outcome": "success"},\n'
+            '     "data": {"total": total, "currency": "RUB"}},\n'
+            ']\n'
+            'for event in events:\n'
+            '    print(json.dumps(event))\n')
+        self.commit()
+        self.assertEqual(self.run_verify('behavior-before')['status'], 'PASS')
+        shop = self.root / 'src' / 'shop.py'
+        shop.write_text(shop.read_text().replace('return 120', 'return 130'))
+        self.commit()
+        result = self.run_verify('behavior-after')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_CONTRACT_FAILED')
+
+    def test_unreferenced_contract_in_standard_blocks(self):
+        self.set_rigor('standard')
+        grace.context_write(self.root, self.policy_path)
+        contracts_path = self.root / '.agents' / 'grace' / 'contracts.json'
+        data = json.loads(contracts_path.read_text())
+        data['contracts'].append({
+            'id': 'C-999', 'requirement': 'R-001',
+            'description': 'Unused contract.',
+            'assertions': [{'assert': 'exists', 'event': 'checkout.computed'}],
+        })
+        contracts_path.write_text(json.dumps(data))
+        self.refresh_base()
+        findings = grace.check(self.root, self.policy_path)
+        self.assertIn('GRACE_REQUIREMENT_UNLINKED', {item.code for item in findings})
+        result = self.run_verify('unused-contract')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_REQUIREMENT_UNLINKED')
+
+    def test_scenario_check_must_be_full_tier_in_standard(self):
+        self.set_rigor('standard')
+        self.policy['checks'][1]['tier'] = 'fast'
+        self.policy_path.write_text(json.dumps(self.policy))
+        grace.context_write(self.root, self.policy_path)
+        self.refresh_base()
+        findings = grace.check(self.root, self.policy_path)
+        self.assertIn('GRACE_GRAPH_INVALID', {item.code for item in findings})
+        self.assertTrue(any('full tier' in item.message for item in findings))
+        result = self.run_verify('fast-scenario')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_GRAPH_INVALID')
+
     def test_context_write_preserves_user_content_and_is_idempotent(self):
         context_path = self.root / 'src' / 'AGENTS.md'
         context_path.write_text('Team notes\n')

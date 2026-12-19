@@ -11,7 +11,7 @@
 - [x] Slice 3 — structured logs: JSONL envelope/classifier validation, semantic assertions, logs CLI and summary
 - [x] Slice 4 — scenario runtime: scenario/contract links and log/contract validation after verify checks
 - [x] Slice 5 — trusted digest and replay/measure integration: effective runner hash, replay semantics, stale evidence
-- [ ] Slice 6 — profiles and coverage: light/standard/strict completeness, prototype/anchor checks, graph lint outcomes
+- [x] Slice 6 — profiles and coverage: light/standard/strict completeness, prototype/anchor checks, graph lint outcomes
 - [ ] Slice 7 — trace and distribution: graph/trace CLI, grace-trace.json, docs/examples/ADR/installer/manifest/tests
 - [ ] Slice 8 — hardening and acceptance: full violation matrix, security/regression suite, independent review, records/merge
 
