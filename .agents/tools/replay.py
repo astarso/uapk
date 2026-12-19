@@ -3,9 +3,11 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 
 from kit_common import (Finding, RUNTIME_MODULES, SHA, check_output_dir, clean, digest_file, execute,
-                        git_tree_digest, head, load, read_config, require, runner_digest, sha256_bytes, utc)
+                        git_blob_kind, git_tree_digest, head, load, read_config, require, runner_digest,
+                        sha256_bytes, utc)
 
 # Replay validates artifact shapes before touching checks; malformed input is blocked, never a crash.
 import evidence
@@ -41,6 +43,12 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
         findings.append(Finding('EVIDENCE_INVALID', f'Cannot load evidence: {exc}'))
     report['evidence_sha256'] = evidence_hash
 
+    def clean_worktree():
+        try:
+            return head(root) == target and clean(root)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+
     loaded_playbook = None
     forbidden = evidence.find_acceptance_keys(artifact)
     if forbidden is not None:
@@ -55,24 +63,31 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
             findings.append(Finding('EVIDENCE_INVALID',
                                     f"Evidence references an unknown playbook: {playbook_ref['id']}",
                                     {'playbook': playbook_ref['id']}))
-        if not clean(root):
+        if not clean_worktree():
             findings.append(Finding('DIRTY_WORKTREE', 'Worktree must be clean for replay'))
-        if loaded_playbook is not None and clean(root) and not findings:
-            code_sha256 = git_tree_digest(root, target, artifact['excluded_paths'])
-            current = {
-                'sha': target,
-                'base': artifact.get('base'),
-                'task': artifact.get('task'),
-                'code_sha256': code_sha256,
-                'policy_sha256': policy_hash,
-                'runner_sha256': runner_sha256,
-                'playbook_id': loaded_playbook.id,
-                'playbook_sha256': loaded_playbook.sha256,
-            }
-            drift = evidence.drift_findings(artifact, policy, current, None)
-            findings.extend(drift)
-            report['hashes'] = {'code_sha256': code_sha256, 'policy_sha256': policy_hash,
-                                'runner_sha256': runner_sha256}
+        if loaded_playbook is not None and clean_worktree() and not findings:
+            invalid_excluded = [path for path in artifact['excluded_paths']
+                                if git_blob_kind(root, target, path) is None]
+            if invalid_excluded:
+                findings.append(Finding('EVIDENCE_INVALID',
+                                        'Evidence excluded_paths must reference evidence artifacts',
+                                        {'paths': invalid_excluded}))
+            else:
+                code_sha256 = git_tree_digest(root, target, artifact['excluded_paths'])
+                current = {
+                    'sha': target,
+                    'base': artifact.get('base'),
+                    'task': artifact.get('task'),
+                    'code_sha256': code_sha256,
+                    'policy_sha256': policy_hash,
+                    'runner_sha256': runner_sha256,
+                    'playbook_id': loaded_playbook.id,
+                    'playbook_sha256': loaded_playbook.sha256,
+                }
+                drift = evidence.drift_findings(artifact, policy, current, None)
+                findings.extend(drift)
+                report['hashes'] = {'code_sha256': code_sha256, 'policy_sha256': policy_hash,
+                                    'runner_sha256': runner_sha256}
 
     executed = {}
     run_checks = isinstance(artifact, dict) and loaded_playbook is not None and not findings
@@ -83,7 +98,7 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
                 order.append(record['check'])
         playbook_file = policy_path.parent / 'playbooks' / f'{loaded_playbook.id}.json'
         for check_id in order:
-            if head(root) != target or not clean(root):
+            if not clean_worktree():
                 report['reason'] = 'WORKTREE_CHANGED'
                 break
             check_output_dir(output, directory)
@@ -91,15 +106,19 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
             executed[check_id] = (result, log_stat)
             check_output_dir(output, directory)
             try:
+                policy_same = sha256_bytes(read_config(policy_path)) == policy_hash
+            except (OSError, ValueError):
+                policy_same = False
+            try:
                 playbook_same = sha256_bytes(read_config(playbook_file)) == loaded_playbook.sha256
             except (OSError, ValueError):
                 playbook_same = False
-            if (sha256_bytes(read_config(policy_path)) != policy_hash or
+            if (not policy_same or
                     runner_digest(Path(__file__).resolve().parent, RUNTIME_MODULES) != runner_sha256 or
                     not playbook_same):
                 report['reason'] = 'VERIFICATION_INPUT_CHANGED'
                 break
-            if head(root) != target or not clean(root):
+            if not clean_worktree():
                 report['reason'] = 'WORKTREE_CHANGED'
                 break
         check_output_dir(output, directory)

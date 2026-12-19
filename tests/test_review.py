@@ -88,7 +88,7 @@ class ReviewTests(unittest.TestCase):
         before = verify.digest_file(report_path)
         decision = self.decision_for(report_path, report)
         decision_path = self.supply('decision.json', decision)
-        record = verify.review(report_path, decision_path, self.folder / 'review')
+        record = verify.review(report_path, decision_path, self.folder / 'review', root=self.root)
         self.assertEqual(record['decision'], 'accepted')
         self.assertEqual(record['reviewer'], 'reviewer-1')
         self.assertEqual(record['report_sha256'], before)
@@ -114,16 +114,16 @@ class ReviewTests(unittest.TestCase):
                 decision = self.decision_for(tampered_path, tampered)
                 path = self.supply(f'decision-{status}.json', decision)
                 with self.assertRaisesRegex(ValueError, 'REPORT_NOT_PASS'):
-                    verify.review(tampered_path, path, self.folder / f'review-{status}')
+                    verify.review(tampered_path, path, self.folder / f'review-{status}', root=self.root)
         decision = self.decision_for(report_path, report, manual=[])
         path = self.supply('decision-missing.json', decision)
         with self.assertRaisesRegex(ValueError, 'MANUAL_DECISION_MISSING'):
-            verify.review(report_path, path, self.folder / 'review-missing')
+            verify.review(report_path, path, self.folder / 'review-missing', root=self.root)
         decision = self.decision_for(report_path, report,
                                      manual=[{'id': 'R2', 'decision': 'rejected', 'note': 'no'}])
         path = self.supply('decision-rejected-manual.json', decision)
         with self.assertRaisesRegex(ValueError, 'MANUAL_REQUIREMENT_NOT_ACCEPTED'):
-            verify.review(report_path, path, self.folder / 'review-rejected-manual')
+            verify.review(report_path, path, self.folder / 'review-rejected-manual', root=self.root)
 
     def test_review_binds_report_hash_sha_base(self):
         report_path, report = self.make_report()
@@ -136,19 +136,19 @@ class ReviewTests(unittest.TestCase):
                 decision[field] = value
                 path = self.supply(f'decision-{field}.json', decision)
                 with self.assertRaisesRegex(ValueError, 'REPORT_BINDING_MISMATCH'):
-                    verify.review(report_path, path, self.folder / f'review-{field}')
+                    verify.review(report_path, path, self.folder / f'review-{field}', root=self.root)
         modified = self.folder / 'modified-report.json'
         modified.write_text(report_path.read_text() + ' ')
         path = self.supply('decision-modified.json', base_decision)
         with self.assertRaisesRegex(ValueError, 'REPORT_BINDING_MISMATCH'):
-            verify.review(modified, path, self.folder / 'review-modified')
+            verify.review(modified, path, self.folder / 'review-modified', root=self.root)
 
     def test_review_rejected_decision_is_valid_artifact(self):
         report_path, report = self.make_report()
         decision = self.decision_for(report_path, report, decision='rejected',
                                      manual=[{'id': 'R2', 'decision': 'rejected', 'note': 'missing scenario'}])
         path = self.supply('decision-rejected.json', decision)
-        record = verify.review(report_path, path, self.folder / 'review-rejected')
+        record = verify.review(report_path, path, self.folder / 'review-rejected', root=self.root)
         self.assertEqual(record['decision'], 'rejected')
         self.assertEqual(record['manual_requirements'],
                          [{'id': 'R2', 'decision': 'rejected', 'note': 'missing scenario'}])
@@ -176,14 +176,14 @@ class ReviewTests(unittest.TestCase):
                 mutate(decision)
                 path = self.supply(f'bad-{name}.json', decision)
                 with self.assertRaisesRegex(ValueError, code):
-                    verify.review(report_path, path, self.folder / f'bad-review-{name}')
+                    verify.review(report_path, path, self.folder / f'bad-review-{name}', root=self.root)
         tampered_report = copy.deepcopy(report)
         tampered_report['acceptance'] = 'accepted'
         report2 = self.supply('report-self-acceptance.json', tampered_report)
         decision = self.decision_for(report2, tampered_report)
         path = self.supply('decision-self-report.json', decision)
         with self.assertRaisesRegex(ValueError, 'SELF_ACCEPTANCE_FORBIDDEN'):
-            verify.review(report2, path, self.folder / 'review-self-report')
+            verify.review(report2, path, self.folder / 'review-self-report', root=self.root)
 
     def test_review_rejects_fast_and_minimal_reports(self):
         self.path.write_text(json.dumps(self.p))
@@ -196,7 +196,7 @@ class ReviewTests(unittest.TestCase):
         decision = self.decision_for(fast_path, fast_report)
         decision_path = self.supply('fast-decision.json', decision)
         with self.assertRaisesRegex(ValueError, 'REPORT_NOT_PASS'):
-            verify.review(fast_path, decision_path, self.folder / 'review-fast')
+            verify.review(fast_path, decision_path, self.folder / 'review-fast', root=self.root)
         minimal = {'status': 'PASS', 'integration_authorized': False, 'manual_requirements': [],
                    'sha': 'a' * 40, 'base': 'b' * 40, 'policy_sha256': 'c' * 64,
                    'runner_sha256': 'd' * 64}
@@ -208,7 +208,7 @@ class ReviewTests(unittest.TestCase):
             'runner_sha256': minimal['runner_sha256'], 'manual_requirements': []}
         decision_path = self.supply('minimal-decision.json', minimal_decision)
         with self.assertRaisesRegex(ValueError, 'REVIEW_INVALID'):
-            verify.review(minimal_path, decision_path, self.folder / 'review-minimal')
+            verify.review(minimal_path, decision_path, self.folder / 'review-minimal', root=self.root)
 
     def test_review_output_inside_repo_or_symlink_parent_rejected(self):
         report_path, report = self.make_report()
@@ -232,6 +232,20 @@ class ReviewTests(unittest.TestCase):
             verify.review(report_path, decision_path, outside_alias / 'through-link', root=self.root)
         self.assertFalse((self.root / 'through-link').exists())
 
+    def test_review_rejects_bool_exit_code_and_requires_root(self):
+        report_path, report = self.make_report()
+        tampered = copy.deepcopy(report)
+        tampered['checks'][0]['exit_code'] = False
+        tampered_path = self.supply('bool-exit-report.json', tampered)
+        decision = self.decision_for(tampered_path, tampered)
+        decision_path = self.supply('bool-exit-decision.json', decision)
+        with self.assertRaisesRegex(ValueError, 'REVIEW_INVALID'):
+            verify.review(tampered_path, decision_path, self.folder / 'review-bool', root=self.root)
+        decision = self.decision_for(report_path, report)
+        decision_path = self.supply('root-decision.json', decision)
+        with self.assertRaisesRegex(ValueError, '--root is required'):
+            verify.review(report_path, decision_path, self.root / 'review-no-root')
+
     def test_review_existing_output_preserved(self):
         report_path, report = self.make_report()
         decision_path = self.supply('decision.json', self.decision_for(report_path, report))
@@ -239,7 +253,7 @@ class ReviewTests(unittest.TestCase):
         existing.mkdir()
         (existing / 'review.json').write_text('keep')
         with self.assertRaises(FileExistsError):
-            verify.review(report_path, decision_path, existing)
+            verify.review(report_path, decision_path, existing, root=self.root)
         self.assertEqual((existing / 'review.json').read_text(), 'keep')
 
     def test_review_rejects_bad_inputs_and_symlink_output(self):
@@ -248,27 +262,27 @@ class ReviewTests(unittest.TestCase):
         bad_json = self.folder / 'bad-decision.json'
         bad_json.write_text('{not json')
         with self.assertRaises(ValueError):
-            verify.review(report_path, bad_json, self.folder / 'r1')
+            verify.review(report_path, bad_json, self.folder / 'r1', root=self.root)
         duplicate = self.folder / 'duplicate-decision.json'
         duplicate.write_text('{"a":1,"a":1}')
         with self.assertRaises(ValueError):
-            verify.review(report_path, duplicate, self.folder / 'r2')
+            verify.review(report_path, duplicate, self.folder / 'r2', root=self.root)
         with self.assertRaises(ValueError):
             verify.review(self.folder / 'missing-report.json', self.supply('d.json', decision),
-                          self.folder / 'r3')
+                          self.folder / 'r3', root=self.root)
         other = self.folder / 'other-review'
         link = self.folder / 'link-review'
         link.symlink_to(other)
         decision_path = self.supply('decision-link.json', decision)
         with self.assertRaisesRegex(ValueError, 'symbolic link'):
-            verify.review(report_path, decision_path, link)
+            verify.review(report_path, decision_path, link, root=self.root)
         self.assertFalse(other.exists())
 
     def test_review_cli_exit_codes(self):
         report_path, report = self.make_report()
         decision = self.decision_for(report_path, report)
         path = self.supply('cli-decision.json', decision)
-        run = subprocess.run([sys.executable, '-B', verify.__file__, 'review',
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root), 'review',
                               '--report', str(report_path), '--decision', str(path),
                               '--out', str(self.folder / 'cli-review')], capture_output=True)
         self.assertEqual(run.returncode, 0, run.stderr)
@@ -277,7 +291,7 @@ class ReviewTests(unittest.TestCase):
         bad = copy.deepcopy(decision)
         bad['sha'] = '0' * 40
         bad_path = self.supply('cli-bad.json', bad)
-        run = subprocess.run([sys.executable, '-B', verify.__file__, 'review',
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root), 'review',
                               '--report', str(report_path), '--decision', str(bad_path),
                               '--out', str(self.folder / 'cli-bad')], capture_output=True)
         self.assertEqual(run.returncode, 2, run.stderr)

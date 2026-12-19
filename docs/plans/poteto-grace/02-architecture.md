@@ -135,7 +135,7 @@ mutant, then runs the check command.
   "check": "unit",
   "sha": "<commit>",
   "hashes": {"code_sha256": "...", "policy_sha256": "...", "runner_sha256": "...",
-             "bench_sha256": "...", "mutants": {"m1": "..."}},
+             "bench_sha256": "...", "clean_sha256": null, "mutants": {"m1": "..."}},
   "observation": {"clean": {"status": "PASS", "exit_code": 0, "log": "clean.log", "log_sha256": "..."},
                   "results": [{"id": "m1", "class": "boundary",
                                "status": "KILLED|SURVIVED|INVALID", "exit_code": 0,
@@ -195,7 +195,8 @@ failing-commit run can produce ancestor evidence.
   "measurements": [
     {"check": "unit", "artifact_sha256": "...", "status": "PASS",
      "min_kill_rate": 0.8, "kill_rate": 1.0}
-  ]
+  ],
+  "excluded_paths": []
 }
 ```
 
@@ -238,10 +239,11 @@ documented.
 - `policy_sha256`: SHA-256 of raw policy bytes (existing).
 - `runner_sha256`: SHA-256 over sorted `name\0sha256(module)` lines for the
   runtime modules listed in Fit.
-- `code_sha256`: SHA-256 over `path\0git-object-id\n` for every entry returned
-  by `git ls-tree -r -z --full-tree <commit>`, excluding any supplied evidence
-  path that lies inside the repository. This is computable for the target and
-  for any ancestor commit without a checkout.
+- `code_sha256`: SHA-256 over `path\0mode\0type\0git-object-id\n` for every
+  entry returned by `git ls-tree -r -z --full-tree <commit>`, excluding tracked
+  supplied evidence/measurement paths inside the repository recorded in the
+  artifact's `excluded_paths`. This is computable for the target and for any
+  ancestor commit without a checkout. Commit SHAs accept 40 or 64 hex digits.
 - `playbook_sha256`: SHA-256 of the playbook JSON file.
 - `bench_sha256` and mutant hashes cover the trusted bench files; evidence
   paths are validated as literal regular files under the policy directory.

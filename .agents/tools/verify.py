@@ -10,10 +10,10 @@ import sys
 sys.dont_write_bytecode = True
 
 from kit_common import (DEVICE, Finding, HEX64, ID, MAX_JSON, RUNTIME_MODULES, SHA, changed_paths,
-                        check_output_dir, clean, digest_file, digest_stream, execute, git, git_tree_digest, head,
-                        identifier, keys, literal_path, load, nonempty, overlaps, protected_changes,
-                        read_config, relative, repo_relative, require, runner_digest, sha256_bytes,
-                        strings, utc, validate_output, validate_review_output)
+                        check_output_dir, clean, digest_file, digest_stream, execute, git, git_blob_kind,
+                        git_tree_digest, head, identifier, keys, literal_path, load, nonempty, overlaps,
+                        protected_changes, read_config, relative, repo_relative, require, runner_digest,
+                        sha256_bytes, strings, utc, validate_output, validate_review_output)
 import evidence
 import measure
 import playbooks
@@ -173,9 +173,11 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         data, raw_hash = load(path)
         supplied.append((path, data, raw_hash))
     exclude_set = set()
-    for path, _, _ in supplied:
+    for path, data, _ in supplied:
+        if not (isinstance(data, dict) and data.get('kind') in ('run-evidence', 'measurement')):
+            continue
         relative = repo_relative(path, root)
-        if relative is not None:
+        if relative is not None and git_blob_kind(root, target, relative) is not None:
             exclude_set.add(relative)
     excludes = sorted(exclude_set)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -260,6 +262,8 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             git(root, 'merge-base', '--is-ancestor', sha, target)
             git(root, 'merge-base', '--is-ancestor', base, sha)
             ancestor_excludes = artifact.get('excluded_paths', [])
+            if any(git_blob_kind(root, sha, path) is None for path in ancestor_excludes):
+                return False
             return git_tree_digest(root, sha, ancestor_excludes) == hashes.get('code_sha256')
         except (subprocess.SubprocessError, ValueError):
             return False
@@ -417,6 +421,7 @@ def run_replay(root, policy_path, evidence_path, output):
 
 
 def review(report_path, decision_path, output, root=None):
+    require(root is not None, '--root is required to validate the review output location')
     report, report_sha256 = load(report_path)
     decision, _ = load(decision_path)
     findings = evidence.validate_review_decision(report, report_sha256, decision)
@@ -424,10 +429,7 @@ def review(report_path, decision_path, output, root=None):
         raise ValueError('REVIEW_BLOCKED: ' + '; '.join(f'{item.code}: {item.message}' for item in findings))
     record = evidence.build_review_record(report, report_sha256, decision)
     output = Path(output)
-    if root is not None:
-        root, output = validate_review_output(Path(root), output)
-    else:
-        require(not output.is_symlink(), '--out must not be a symbolic link')
+    root, output = validate_review_output(Path(root), output)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     directory = output.stat()
     check_output_dir(output, directory)
@@ -506,7 +508,7 @@ def main():
               f"NOT_RUN={skipped} manual={len(result['manual_requirements'])}", args.out / 'report.json')
         return {'PASS': 0, 'FAIL': 1, 'BLOCKED': 2}[result['status']]
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError,
-            TypeError, KeyError, RecursionError) as exc:
+            TypeError, KeyError, RecursionError, OverflowError) as exc:
         print('BLOCKED:', exc, file=sys.stderr)
         return 2
 

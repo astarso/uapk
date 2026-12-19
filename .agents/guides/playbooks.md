@@ -60,9 +60,9 @@ Each playbook is a JSON file named `<id>.json`:
 - `defeater`: the structural replay condition (`kind: replay_differs`, check ID, expected status and exit code);
 - `hashes`: commit SHA, base SHA, `code_sha256`, `policy_sha256`, `runner_sha256`, and `playbook_sha256`.
 
-There is no free-text agent observation; `status` and `exit_code` must agree with `observation` and with status semantics (`PASS` exits 0, `FAIL` non-zero, `BLOCKED` null with a reason). Optional measurements are referenced by artifact SHA-256 in `evidence.json`. An immutable evidence file can also be passed with `--evidence PATH` (repeatable); if it lies inside the repository, its literal path is recorded in `excluded_paths` and excluded from `code_sha256`, and `replay` applies the same exclusions. Input files must be regular files without symbolic links.
+There is no free-text agent observation; `status` and `exit_code` must agree with `observation` and with status semantics (`PASS` exits 0, `FAIL` non-zero, `BLOCKED` null with a reason). Optional measurements are referenced by artifact SHA-256 in `evidence.json`. An immutable evidence file can also be passed with `--evidence PATH` (repeatable); if it lies inside the repository, its literal path is recorded in `excluded_paths` and excluded from `code_sha256` when it is a tracked evidence/measurement artifact at the subject commit, and `replay` applies the same validated exclusions. The input file itself must be a regular file that is not a symbolic link.
 
-Policy v2 blocks acceptance (`BLOCKED`, exit code 2) when any gate finds:
+Policy v2 gates check:
 
 - `SCOPE_VIOLATION`: real `git diff base..target` contains paths outside the selected task's `writes`;
 - `PLAYBOOK_EVIDENCE_MISSING`: the selected playbook's required evidence rules are not satisfied;

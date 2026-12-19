@@ -342,9 +342,17 @@ class MeasureTests(unittest.TestCase):
             for item in doc['observation']['results']:
                 item['exit_code'] = 0
 
+        def huge_rate(doc):
+            doc['min_kill_rate'] = 10 ** 400
+
+        def huge_kill_rate(doc):
+            doc['observation']['kill_rate'] = 10 ** 400
+            doc['defeater']['expected_kill_rate'] = 10 ** 400
+
         for name, mutate in (('clean_shape', clean_shape), ('clean_empty', clean_empty),
                              ('bad_rate', bad_rate), ('null_rate', null_rate),
-                             ('contradictory_exits', contradictory_exits)):
+                             ('contradictory_exits', contradictory_exits),
+                             ('huge_rate', huge_rate), ('huge_kill_rate', huge_kill_rate)):
             with self.subTest(name=name):
                 document = json.loads(json.dumps(original))
                 mutate(document)

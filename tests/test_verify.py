@@ -512,6 +512,13 @@ class VerifyTests(unittest.TestCase):
     def test_bug_fix_rejects_invalid_ancestor_chain(self):
         failing_evidence = self._bug_fix_setup()
         original = json.loads(failing_evidence.read_text())
+        def forged_exclusion(document):
+            digest = verify.git_tree_digest(self.root, document['sha'], ['src/value'])
+            document['excluded_paths'] = ['src/value']
+            document['hashes']['code_sha256'] = digest
+            for record in document['records']:
+                record['hashes']['code_sha256'] = digest
+
         variants = {
             'wrong_check': lambda d: d['records'][-1].update(check='unit'),
             'wrong_policy_hash': lambda d: (
@@ -520,6 +527,7 @@ class VerifyTests(unittest.TestCase):
             'wrong_subject_sha': lambda d: (
                 d.update(sha=self.base),
                 [r['hashes'].update(sha=self.base) for r in d['records']]),
+            'forged_exclusion': forged_exclusion,
         }
         for name, mutate in variants.items():
             with self.subTest(name=name):
@@ -810,6 +818,90 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(r['status'], 'BLOCKED')
         self.assertEqual(r['reason'], 'VERIFICATION_INPUT_CHANGED')
         self.assertTrue((self.out / 'report.json').is_file())
+
+    def test_sha256_git_repository_roundtrip(self):
+        sha_root = self.folder / 'sha256-repo'
+        sha_root.mkdir()
+        init = subprocess.run(['git', '-C', str(sha_root), 'init', '-q', '--object-format=sha256'],
+                              capture_output=True)
+        if init.returncode != 0:
+            self.skipTest('Git does not support SHA-256 repositories')
+        for args in (('config', 'user.name', 'Test'), ('config', 'user.email', 'test@example.invalid')):
+            subprocess.run(['git', '-C', str(sha_root), *args], check=True)
+        (sha_root / 'AGENTS.md').write_text('baseline')
+        (sha_root / 'src').mkdir()
+        (sha_root / 'src' / 'value.py').write_text('good')
+        subprocess.run(['git', '-C', str(sha_root), 'add', '.'], check=True)
+        subprocess.run(['git', '-C', str(sha_root), 'commit', '-qm', 'base'], check=True)
+        base = verify.head(sha_root)
+        self.assertEqual(len(base), 64)
+        bench_dir = self.folder / 'sha-bench'
+        bench_dir.mkdir()
+        (bench_dir / 'm1.py').write_text('bad')
+        (bench_dir / 'unit.json').write_text(json.dumps({
+            'version': 1, 'target': 'src/value.py',
+            'mutants': [{'id': 'm1', 'class': 'logic', 'file': 'm1.py'}]}))
+        policy_path = self.folder / 'sha256-policy.json'
+        policy_doc = {
+            'version': 2, 'state': 'configured', 'protected_paths': ['AGENTS.md', '.agents'],
+            'requirements': [{'id': 'R1', 'source': 'SPEC', 'description': 'value is good', 'method': 'machine'}],
+            'checks': [{'id': 'unit', 'argv': [sys.executable, '-c',
+                                               "from pathlib import Path; raise SystemExit(Path('src/value.py').read_text() != 'good')"],
+                        'cwd': '.', 'timeout_seconds': 5, 'tier': 'fast', 'evidence_kind': 'acceptance',
+                        'requirements': ['R1'],
+                        'measure': {'bench': 'sha-bench/unit.json', 'min_kill_rate': 0.5}}]}
+        policy_path.write_text(json.dumps(policy_doc))
+        plan_path = self.folder / 'sha256-plan.json'
+        plan_path.write_text(json.dumps({'version': 1, 'base': base, 'tasks': [
+            {'id': 'T-01', 'title': 'task', 'depends_on': [], 'writes': ['src', 'AGENTS.md'],
+             'resources': [], 'playbook': 'feature'}]}))
+        measurement_out = self.folder / 'sha-measure'
+        artifact = verify.run_measure(sha_root, policy_path, 'unit', measurement_out)
+        self.assertEqual(artifact['status'], 'PASS')
+        self.assertEqual(len(artifact['sha']), 64)
+        self.assertEqual(evidence.validate_measurement(artifact), [])
+        out = self.folder / 'sha-run'
+        report = verify.run(sha_root, policy_path, 'full', base, out,
+                            plan_path=plan_path, task_id='T-01',
+                            evidence_paths=[measurement_out / 'measurement.json'])
+        self.assertEqual(report['status'], 'PASS')
+        self.assertEqual(len(report['sha']), 64)
+        evidence_doc = json.loads((out / 'evidence.json').read_text())
+        self.assertEqual(evidence.validate_run_evidence(evidence_doc), [])
+        replay = verify.run_replay(sha_root, policy_path, out / 'evidence.json', self.folder / 'sha-replay')
+        self.assertEqual(replay['status'], 'PASS')
+        decision = {'version': 1, 'kind': 'review-decision', 'reviewer': 'r', 'decision': 'accepted',
+                    'report_sha256': verify.digest_file(out / 'report.json'),
+                    'sha': report['sha'], 'base': report['base'],
+                    'policy_sha256': report['policy_sha256'], 'runner_sha256': report['runner_sha256'],
+                    'manual_requirements': []}
+        decision_path = self.folder / 'sha-decision.json'
+        decision_path.write_text(json.dumps(decision))
+        record = verify.review(out / 'report.json', decision_path, self.folder / 'sha-review', root=sha_root)
+        self.assertEqual(record['decision'], 'accepted')
+        self.assertEqual(len(record['sha']), 64)
+
+    def test_huge_integer_values_block_without_overflow(self):
+        original = json.loads(self._write_generated_evidence().read_text())
+        document = copy.deepcopy(original)
+        document['records'][0]['observation']['duration_seconds'] = 10 ** 400
+        self.assertIn('EVIDENCE_INVALID',
+                      {f.code for f in evidence.validate_run_evidence(document)})
+        path = self.folder / 'huge-duration.json'
+        path.write_text(json.dumps(document))
+        self.out = self.folder / 'huge-out'
+        result = self.run_checks(evidence=[path])
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertIn('EVIDENCE_INVALID', {f['code'] for f in result['findings']})
+        self.assertTrue((self.out / 'report.json').is_file())
+
+    def test_repo_relative_resolves_parent_symlink(self):
+        real = self.root / 'real'
+        real.mkdir()
+        (real / 'evidence.json').write_text('{}')
+        alias = self.root / 'alias-dir'
+        alias.symlink_to('real', target_is_directory=True)
+        self.assertEqual(verify.repo_relative(alias / 'evidence.json', self.root), 'real/evidence.json')
 
     def test_cli_plan_self_acceptance_writes_report(self):
         plan = copy.deepcopy(self.plan)

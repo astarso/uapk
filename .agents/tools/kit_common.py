@@ -52,9 +52,12 @@ def read_config(path):
 
 
 def repo_relative(path, root):
-    absolute = Path(os.path.abspath(os.fspath(path)))
     try:
-        return absolute.relative_to(root).as_posix()
+        resolved = Path(path).resolve(strict=True)
+    except OSError:
+        resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(Path(root).resolve()).as_posix()
     except ValueError:
         return None
 
@@ -115,6 +118,28 @@ def clean(root):
     require(not re.search(rb'(?:^|\x00)[a-zS] ', flags), 'Git index contains skip-worktree or assume-unchanged entries')
     require(not git(root, 'for-each-ref', '--count=1', 'refs/replace/'), 'Git replacement refs detected')
     return not git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none')
+
+
+def git_blob_kind(root, commit, path):
+    try:
+        size = int(git(root, 'cat-file', '-s', f'{commit}:{path}').decode('ascii').strip())
+    except (subprocess.SubprocessError, ValueError, UnicodeDecodeError):
+        return None
+    if size < 0 or size > MAX_JSON:
+        return None
+    try:
+        raw = git(root, 'cat-file', 'blob', f'{commit}:{path}')
+    except subprocess.SubprocessError:
+        return None
+    if len(raw) > MAX_JSON:
+        return None
+    try:
+        data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_pairs)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return None
+    if isinstance(data, dict) and data.get('kind') in ('run-evidence', 'measurement'):
+        return data['kind']
+    return None
 
 
 def changed_paths(root, base, target):

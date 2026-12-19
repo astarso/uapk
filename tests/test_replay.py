@@ -265,6 +265,20 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertEqual(report['reason'], 'VERIFICATION_INPUT_CHANGED')
 
+    def test_replay_rejects_non_evidence_excluded_path(self):
+        evidence_path = self.make_evidence()
+        document = json.loads(evidence_path.read_text())
+        digest = verify.git_tree_digest(self.root, self.base, ['AGENTS.md'])
+        document['excluded_paths'] = ['AGENTS.md']
+        document['hashes']['code_sha256'] = digest
+        for record in document['records']:
+            record['hashes']['code_sha256'] = digest
+        path = self.supplied('excluded-source.json', document)
+        report = self.replay(path, 'replay-excluded-source')
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['reason'], 'EVIDENCE_INVALID')
+        self.assertIn('excluded_paths', json.dumps(report['findings']))
+
     def test_replay_rejects_duplicate_json_keys_and_output_symlink(self):
         evidence = self.make_evidence()
         duplicate = self.folder / 'duplicate.json'

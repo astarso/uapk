@@ -24,12 +24,20 @@ def _is_int(value):
 
 
 def _is_number(value):
-    return type(value) in (int, float) and math.isfinite(value)
+    if type(value) is int:
+        return True
+    if type(value) is float:
+        return math.isfinite(value)
+    return False
 
 
 def _valid_hash(value, length=64):
     return isinstance(value, str) and len(value) == length and \
         (HEX64.fullmatch(value) if length == 64 else SHA.fullmatch(value)) is not None
+
+
+def _valid_commit_sha(value):
+    return isinstance(value, str) and len(value) in (40, 64) and SHA.fullmatch(value) is not None
 
 
 def find_acceptance_keys(value, path='$'):
@@ -111,7 +119,7 @@ def _valid_observation(value):
         return False
     return (isinstance(value['argv'], list) and bool(value['argv']) and all(nonempty(x) for x in value['argv']) and
             nonempty(value['cwd']) and _is_number(value['duration_seconds']) and
-            value['duration_seconds'] >= 0 and nonempty(value['log']) and
+            0 <= value['duration_seconds'] <= 172800 and nonempty(value['log']) and
             _valid_hash(value['log_sha256']))
 
 
@@ -152,7 +160,7 @@ def validate_run_evidence(data):
             and _valid_hash(playbook['sha256'])):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence playbook binding'))
     for field in ('base', 'sha'):
-        if not _valid_hash(data[field], 40):
+        if not _valid_commit_sha(data[field]):
             findings.append(Finding('EVIDENCE_INVALID', f'Invalid evidence {field}'))
     hashes = data['hashes']
     if not (isinstance(hashes, dict) and set(hashes) == {'code_sha256', 'policy_sha256', 'runner_sha256'}
@@ -219,8 +227,8 @@ def validate_run_evidence(data):
             findings.append(Finding('EVIDENCE_INVALID', 'Invalid structural defeater', where))
         record_hashes = record['hashes']
         if not (isinstance(record_hashes, dict) and set(record_hashes) == set(HASH_KEYS)
-                and all(_valid_hash(record_hashes.get(key), 40 if key in ('sha', 'base') else 64)
-                        for key in HASH_KEYS)):
+                and all(_valid_commit_sha(record_hashes.get(key)) if key in ('sha', 'base')
+                        else _valid_hash(record_hashes.get(key)) for key in HASH_KEYS)):
             findings.append(Finding('EVIDENCE_INVALID', 'Invalid evidence record hashes', where))
         elif isinstance(data['sha'], str) and isinstance(data['base'], str) and isinstance(hashes, dict):
             expected_hashes = {'sha': data['sha'], 'base': data['base'],
@@ -369,7 +377,7 @@ def validate_measurement(data):
         findings.append(Finding('EVIDENCE_INVALID', 'Unsupported measurement version or kind'))
     if not identifier(data['check']):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement check'))
-    if not _valid_hash(data['sha'], 40):
+    if not _valid_commit_sha(data['sha']):
         findings.append(Finding('EVIDENCE_INVALID', 'Invalid measurement sha'))
     rate = data['min_kill_rate']
     rate_ok = _is_number(rate) and 0 < rate <= 1
@@ -444,7 +452,8 @@ def validate_measurement(data):
                 counts_valid = False
             elif results:
                 expected_rate = actual['killed'] / len(results)
-                if not (_is_number(kill_rate) and abs(kill_rate - expected_rate) <= 1e-9):
+                if not (_is_number(kill_rate) and 0 <= kill_rate <= 1 and
+                        abs(kill_rate - expected_rate) <= 1e-9):
                     findings.append(Finding('EVIDENCE_INVALID', 'Measurement kill_rate does not match results'))
                     kill_rate_valid = False
             elif kill_rate is not None:
@@ -579,7 +588,7 @@ def validate_review_decision(report, report_sha256, decision):
         findings.append(Finding('REVIEW_INVALID', 'Unsupported report version'))
     if report['scope'] != 'machine-checks-only':
         findings.append(Finding('REVIEW_INVALID', 'Unsupported report scope'))
-    if not _valid_hash(report['sha'], 40) or not _valid_hash(report['base'], 40):
+    if not _valid_commit_sha(report['sha']) or not _valid_commit_sha(report['base']):
         findings.append(Finding('REVIEW_INVALID', 'Report sha/base are invalid'))
     for field in ('code_sha256', 'policy_sha256', 'runner_sha256', 'evidence_sha256'):
         if not _valid_hash(report[field]):
@@ -617,7 +626,8 @@ def validate_review_decision(report, report_sha256, decision):
         seen = set()
         for item in checks:
             if not isinstance(item, dict) or not identifier(item.get('id')) or item.get('status') != 'PASS' or \
-                    item.get('exit_code') != 0 or not _valid_hash(item.get('log_sha256')) or \
+                    not _is_int(item.get('exit_code')) or item.get('exit_code') != 0 or \
+                    item.get('reason') is not None or not _valid_hash(item.get('log_sha256')) or \
                     item.get('evidence_integrity') == 'FAIL':
                 findings.append(Finding('REVIEW_INVALID', 'Report check is not a clean PASS'))
                 break
@@ -642,7 +652,8 @@ def validate_review_decision(report, report_sha256, decision):
         findings.append(Finding('REVIEW_INVALID', 'Decision must be accepted or rejected'))
     for field in ('report_sha256', 'sha', 'base', 'policy_sha256', 'runner_sha256'):
         value = decision[field]
-        if not _valid_hash(value, 40 if field in ('sha', 'base') else 64):
+        valid = _valid_commit_sha(value) if field in ('sha', 'base') else _valid_hash(value)
+        if not valid:
             findings.append(Finding('REVIEW_INVALID', f'Invalid decision field: {field}'))
     binding = []
     if decision.get('report_sha256') != report_sha256:
