@@ -367,14 +367,18 @@ class MeasureTests(unittest.TestCase):
                 self.assertNotEqual(result['status'], 'PASS')
 
     def test_measurement_sha_provenance_validated(self):
+        old_base = self.base
+        (self.root / 'marker.txt').write_text('m')
+        self.commit()
+        self.base = verify.head(self.root)
+        self.plan['base'] = self.base
         self.measure()
-        cases = {'nonexistent': 'f' * 40}
         tree = subprocess.check_output(
             ['git', '-C', str(self.root), 'rev-parse', 'HEAD^{tree}']).decode().strip()
         descendant = subprocess.run(
             ['git', '-C', str(self.root), 'commit-tree', tree, '-p', self.base],
             input=b'descendant\n', check=True, capture_output=True).stdout.decode().strip()
-        cases['descendant'] = descendant
+        cases = {'nonexistent': 'f' * 40, 'old_ancestor': old_base, 'descendant': descendant}
         for name, sha_value in cases.items():
             with self.subTest(name=name):
                 document = json.loads((self.folder / 'measure' / 'measurement.json').read_text())
@@ -385,6 +389,23 @@ class MeasureTests(unittest.TestCase):
                 r = self.full(name=f'full-sha-{name}', evidence_paths=[path])
                 self.assertEqual(r['status'], 'BLOCKED')
                 self.assertIn('EVIDENCE_INVALID', {f['code'] for f in r['findings']})
+
+    def test_unicode_bench_path_in_ascii_locale(self):
+        bench_dir = self.folder / 'bénch'
+        (bench_dir / 'mutants').mkdir(parents=True)
+        (bench_dir / 'unit.json').write_text(json.dumps({
+            'version': 1, 'target': 'src/value.py',
+            'mutants': [{'id': 'm1', 'class': 'logic', 'file': 'mutants/m1.py'}]}))
+        (bench_dir / 'mutants' / 'm1.py').write_text('bad')
+        self.p['checks'][0]['measure'] = {'bench': 'bénch/unit.json', 'min_kill_rate': 0.75}
+        self.write_policy()
+        out = self.folder / 'measure-unicode'
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                              '--policy', str(self.path), 'measure', '--check', 'unit', '--out', str(out)],
+                             env=dict(os.environ, LC_ALL='C', PYTHONUTF8='0', PYTHONCOERCECLOCALE='0'),
+                             capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(b'PASS measure unit', run.stdout)
 
     def test_public_measurement_gate_handles_huge_kill_rate(self):
         artifact = self.measure()

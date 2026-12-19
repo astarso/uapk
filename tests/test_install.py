@@ -80,6 +80,18 @@ class InstallationTests(unittest.TestCase):
         payload = install.payload()
         self.assertNotIn(Path('LICENSE'), payload)
 
+    def test_ascii_stdout_success_keeps_exit_codes(self):
+        target = self.root.parent / 'проект'
+        dry = subprocess.run([sys.executable, '-B', 'install.py', '--dry-run', str(target)],
+                             env=dict(os.environ, PYTHONIOENCODING='ascii'), capture_output=True)
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn(b'Checked 59 files.', dry.stdout)
+        real = subprocess.run([sys.executable, '-B', 'install.py', str(target)],
+                              env=dict(os.environ, PYTHONIOENCODING='ascii'), capture_output=True)
+        self.assertEqual(real.returncode, 0, real.stderr)
+        self.assertTrue((target / 'AGENTS.md').is_file())
+        self.assertNotIn(b'Traceback', dry.stderr + real.stderr)
+
     @unittest.skipIf(sys.platform == 'win32', 'POSIX byte arguments')
     def test_non_utf8_target_does_not_traceback(self):
         bad = os.fsdecode(os.fsencode(self.root.parent) + b'/bad-\xff-target')

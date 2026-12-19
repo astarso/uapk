@@ -10,6 +10,7 @@
 - Bug fixes require evidence from the failing and passing test runs. Reports distinguish test results from independent acceptance and permission to merge.
 - The installation guide, engineering instructions, templates, examples, and command-line messages now use English. Both README editions remain available.
 - The ADR validator expects English field names and section headings. Use a single hyphen (`-`) for an empty reference.
+- The distribution manifest includes `LICENSE`; it is verified as a distribution file and is not copied into installed projects.
 
 ## V1.1.0
 
@@ -18,7 +19,6 @@
 - Replaced `.agents/guides/bootstrap.md` with `.agents/guides/kit-lifecycle.md` and updated internal links. Initial installation now has separate instructions from maintenance and routine development.
 - The README covers two installation methods, a sample agent prompt, status definitions, and the scope of each instruction file.
 - The installer continues to reject overwrites and leaves file merges to the user.
-- The distribution manifest includes `LICENSE`; it is verified as a distribution file and is not copied into installed projects.
 
 ## V1.0.0
 

@@ -91,6 +91,8 @@ def _load_file(path, expected_id):
     raw = read_config(path)
     try:
         data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_pairs)
+    except RecursionError as exc:
+        raise ValueError('JSON nesting is too deep') from exc
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(f'Invalid playbook JSON {path}: {exc}') from exc
     playbook = validate_playbook(data, expected_id)

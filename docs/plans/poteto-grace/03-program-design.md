@@ -46,7 +46,10 @@ RUNTIME_MODULES: tuple[str, ...] = (
     'kit_common.py', 'workplan.py', 'playbooks.py', 'evidence.py',
     'measure.py', 'replay.py', 'verify.py',
 )
-GIT_ENV_OVERRIDES: tuple[str, ...] = (...)
+GIT_ENV_OVERRIDES: tuple[str, ...] = (
+    'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR',
+    'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE',
+)
 
 @dataclass(frozen=True)
 class Finding:
@@ -85,6 +88,9 @@ def prepare_output(root: Path, output: Path) -> os.stat_result: ...
 def check_output_dir(output: Path, directory: os.stat_result) -> None: ...
 def repo_relative(path: Path, root: Path) -> str | None: ...
 def git_path_arg(path: str) -> str: ...
+def text_path(value: str) -> Path: ...
+def render_text(value: object, encoding: str | None = None) -> str: ...
+def safe_print(*values: object, file: object | None = None, **kwargs: object) -> None: ...
 def git_blob_raw(root: Path, commit: str, path: str) -> bytes | None: ...
 def execute(root: Path, item: dict, output: Path,
             log_name: str | None = None) -> tuple[dict, os.stat_result | None]: ...
@@ -277,6 +283,25 @@ Exit codes: `run` 0 PASS / 1 FAIL / 2 BLOCKED; `measure` 0 PASS / 1 FAIL /
 0 valid decision recorded / 2 invalid; `validate` 0 configured / 2 draft or
 invalid; `workplan.py` 0 OK / 1 CONFLICT / 2 BLOCKED.
 
+### Implementation notes
+
+- Policy and bench JSON filesystem paths (`cwd`, `bench`, `clean`, mutant
+  `file`) and staged Git target paths are decoded as UTF-8 through
+  `kit_common.text_path`, so valid Unicode paths work under non-UTF-8
+  operating-system locales. `render_text`/`safe_print` and the installer's
+  stream-aware `display` escape characters the output stream cannot encode
+  without changing command exit status.
+- `evidence.find_acceptance_keys` walks containers with an explicit iterator
+  stack instead of recursion or prebuilt child lists: deep nesting cannot raise
+  `RecursionError`, and wide containers keep memory linear in nesting depth.
+- `playbooks._load_file` converts JSON `RecursionError` into
+  `ValueError('JSON nesting is too deep')`, matching `kit_common.load`.
+- Measurement provenance in `verify.run` requires `sha` to resolve to an
+  existing target-or-ancestor commit whose full tree digest equals
+  `hashes.code_sha256`. The ancestor evidence exemption in `full` applies only
+  to artifacts containing a record matching an ancestor rule's kind and
+  outcome.
+
 ## Call stack
 
 **Run (full):**
@@ -366,6 +391,12 @@ timeouts, dirty/untracked, file modifications, symlink cwd). New tests:
 - `test_install_copies_runtime_modules_playbooks_principles` — installed tree
   includes new tools, playbooks, guide, principles; manifest verifies; draft
   validate returns 2.
+- `test_unicode_policy_cwd_in_ascii_locale` and
+  `test_unicode_bench_path_in_ascii_locale` — UTF-8 `cwd` and bench paths work
+  under a C locale; `test_ascii_stdout_success_keeps_exit_codes` and
+  `test_ascii_stdout_does_not_change_exit_status` — restrictive console
+  encoding does not turn successful install/run into `BLOCKED`; deep playbook
+  JSON raises `ValueError`.
 
 **Scope and workplan**
 
@@ -408,7 +439,14 @@ timeouts, dirty/untracked, file modifications, symlink cwd). New tests:
   from an intermediate commit plus PASS regression on target yields PASS.
 - `test_bug_fix_rejects_invalid_ancestor_chain` — failing sha outside
   `base..target`, mismatched policy/runner/playbook hash, wrong tree hash, or
-  different check id does not satisfy the rule.
+  different check id does not satisfy the rule; stray ancestor artifacts
+  without required ancestor evidence are stale, and a valid-schema check-ID
+  mismatch cannot satisfy `same_check`.
+- `test_measurement_sha_provenance_validated` — nonexistent, descendant, and
+  existing older-ancestor measurement SHAs with a mismatched full tree digest
+  are rejected with `EVIDENCE_INVALID`.
+- `test_find_acceptance_keys_handles_deep_and_wide` — deep and wide structures
+  are scanned iteratively without recursion or per-child path allocation.
 - `test_feature_requires_acceptance_pass` — feature plan without PASS
   `acceptance` check blocked; with it passes.
 - `test_refactoring_requires_behavior_pin_and_equivalence` — missing either
@@ -486,10 +524,13 @@ timeouts, dirty/untracked, file modifications, symlink cwd). New tests:
    without a workplan.
 5. **Measure classification**: any nonzero exit (including timeout or a mutant
    that crashes on import) counts as KILLED, and any INVALID mutant blocks the
-   whole measurement. A measurement is bound to the code tree digest excluding
-   tracked supplied evidence/measurement artifact paths at the subject commit,
-   policy, runner, bench, clean, and mutant hashes, so any change to those
-   inputs makes it stale and requires rerunning `measure`.
+   whole measurement. A measurement records a generation commit and its full
+   tree digest; validation requires `sha` to resolve to the target or an
+   ancestor whose full tree digest matches that code digest and compares the
+   code tree digest (excluding tracked supplied evidence/measurement artifact
+   paths from the current `code_sha256`), policy, runner, bench, clean, and
+   mutant hashes with the current subject, so any change to those inputs makes
+   it stale and requires rerunning `measure`.
 6. **Reviewer identity is procedural**: the separate `review` command and
    artifact structurally prevent `run` from accepting work, but a process with
    the same file access can still author a decision file. This is documented

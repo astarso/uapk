@@ -42,22 +42,36 @@ def _valid_commit_sha(value):
 
 
 def find_acceptance_keys(value, path='$'):
-    stack = [(value, path)]
+    stack = []
+
+    def push(container, where):
+        if isinstance(container, dict):
+            stack.append(('dict', container, iter(container.items()), where))
+        elif isinstance(container, list):
+            stack.append(('list', container, enumerate(container), where))
+
+    push(value, path)
     while stack:
-        current, where = stack.pop()
-        if isinstance(current, dict):
-            children = []
-            for key, item in current.items():
-                here = f'{where}.{key}'
-                if isinstance(key, str) and key.lower() in FORBIDDEN_KEYS:
-                    return Finding('SELF_ACCEPTANCE_FORBIDDEN',
-                                   f'Agent-controlled input must not declare acceptance: {here}',
-                                   {'path': here})
-                children.append((item, here))
-            stack.extend(reversed(children))
-        elif isinstance(current, list):
-            children = [(item, f'{where}[{index}]') for index, item in enumerate(current)]
-            stack.extend(reversed(children))
+        kind, _container, iterator, where = stack[-1]
+        try:
+            item = next(iterator)
+        except StopIteration:
+            stack.pop()
+            continue
+        if kind == 'dict':
+            key, child = item
+            child_path = f'{where}.{key}'
+            if isinstance(key, str) and key.lower() in FORBIDDEN_KEYS:
+                return Finding('SELF_ACCEPTANCE_FORBIDDEN',
+                               f'Agent-controlled input must not declare acceptance: {child_path}',
+                               {'path': child_path})
+        else:
+            _index, child = item
+            child_path = None
+        if isinstance(child, (dict, list)):
+            if child_path is None:
+                child_path = f'{where}[{_index}]'
+            push(child, child_path)
     return None
 
 

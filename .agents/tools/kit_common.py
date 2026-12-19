@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
 import time
 
 ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z')
@@ -73,6 +74,25 @@ def repo_relative(path, root):
 
 def git_path_arg(path):
     return os.fsdecode(path.encode('utf-8'))
+
+
+def text_path(value):
+    return Path(os.fsdecode(value.encode('utf-8')))
+
+
+def render_text(value, encoding=None):
+    text = str(value)
+    codec = encoding if isinstance(encoding, str) and encoding else 'utf-8'
+    try:
+        return text.encode(codec, 'backslashreplace').decode(codec, 'replace')
+    except (LookupError, UnicodeError):
+        return text.encode('ascii', 'backslashreplace').decode('ascii')
+
+
+def safe_print(*values, file=None, **kwargs):
+    stream = sys.stdout if file is None else file
+    rendered = [render_text(value, getattr(stream, 'encoding', None)) for value in values]
+    print(*rendered, file=stream, **kwargs)
 
 
 def load(path):
@@ -300,7 +320,7 @@ def execute(root, item, output, log_name=None):
         return result, log_stat
     with stream as f:
         try:
-            cwd = (root / item['cwd']).resolve(strict=True)
+            cwd = (root / text_path(item['cwd'])).resolve(strict=True)
             require(cwd.is_dir() and cwd.is_relative_to(root), 'cwd must be a directory inside the repository')
             require('.git' not in (p.lower() for p in cwd.relative_to(root).parts), 'cwd is inside .git')
             proc = subprocess.Popen(item['argv'], cwd=cwd, stdout=f, stderr=subprocess.STDOUT,

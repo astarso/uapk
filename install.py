@@ -163,13 +163,20 @@ def install(target, dry_run=False, *, no_adr=False):
                         raise OSError(f'File changed at {path}')
                     path.unlink()
             except (OSError, ValueError) as exc:
-                print(f'Check for files left after installation: {exc}', file=sys.stderr)
+                print(f'Check for files left after installation: {display(exc, sys.stderr)}', file=sys.stderr)
         raise
     return len(files)
 
 
-def display(value):
-    return str(value).encode('utf-8', 'backslashreplace').decode('utf-8', 'replace')
+def display(value, stream=None):
+    stream = sys.stdout if stream is None else stream
+    encoding = getattr(stream, 'encoding', None)
+    codec = encoding if isinstance(encoding, str) and encoding else 'utf-8'
+    text = str(value)
+    try:
+        return text.encode(codec, 'backslashreplace').decode(codec, 'replace')
+    except (LookupError, UnicodeError):
+        return text.encode('ascii', 'backslashreplace').decode('ascii')
 
 
 def main():
@@ -180,12 +187,12 @@ def main():
     args = parser.parse_args()
     try:
         count = install(args.target, args.dry_run, no_adr=args.no_adr)
-        print('Checked' if args.dry_run else 'Copied', count, 'files.', display(args.target))
+        print('Checked' if args.dry_run else 'Copied', count, 'files.', display(args.target, sys.stdout))
         if not args.dry_run:
             print('See AGENTS.md for instructions and .agents/PROJECT.md for the project profile.')
             print('For setup and verification, see INSTALL.md in the original distribution. It stays there.')
     except (OSError, ValueError, RuntimeError, UnicodeError) as exc:
-        print('BLOCKED:', display(exc), file=sys.stderr)
+        print('BLOCKED:', display(exc, sys.stderr), file=sys.stderr)
         return 2
     return 0
 

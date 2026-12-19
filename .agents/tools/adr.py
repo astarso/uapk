@@ -9,6 +9,8 @@ import re
 import sys
 import subprocess
 
+from kit_common import safe_print
+
 ROOT = Path(__file__).resolve().parents[2]
 NAME = re.compile(r'([0-9]{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md\Z')
 SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
@@ -207,22 +209,22 @@ def main():
         if not args.dir.is_dir():
             raise ValueError(f'Directory does not exist: {args.dir}')
         if args.command == 'new':
-            print(create(args.dir, args.slug, args.title, args.lite))
+            safe_print(create(args.dir, args.slug, args.title, args.lite))
             return 0
         result, errors = check(args.dir)
         if args.command == 'check' and args.base is not None:
             errors.extend(check_history(args.dir, args.base, result))
         if args.command == 'list':
             for _, (file, data, _) in result.items():
-                print(f'{file.name}\t{data["Status"]}\t{data["Implementation"]}')
+                safe_print(f'{file.name}\t{data["Status"]}\t{data["Implementation"]}')
         if errors:
             for error in errors:
-                print(error, file=sys.stderr)
+                safe_print(error, file=sys.stderr)
             return 1
-        print(f'Structure OK for {len(result)} decisions. Facts and implementation remain unverified.')
+        safe_print(f'Structure OK for {len(result)} decisions. Facts and implementation remain unverified.')
         return 0
     except (OSError, UnicodeError, ValueError, subprocess.SubprocessError) as exc:
-        print(str(exc), file=sys.stderr)
+        safe_print(str(exc), file=sys.stderr)
         return 1
 
 

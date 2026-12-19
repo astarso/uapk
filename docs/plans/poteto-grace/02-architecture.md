@@ -161,6 +161,10 @@ mutant, then runs the check command.
   `killed / executed_results` (or null when none executed); it never grants
   acceptance. Valid measurement with `kill_rate >= min_kill_rate` is `PASS`;
   below threshold is `FAIL` with `LOW_KILL_RATE`.
+- The artifact records the generation commit in `sha` and its full Git tree
+  digest in `hashes.code_sha256`; `full` rejects an artifact whose `sha` does
+  not resolve to an existing target-or-ancestor commit with that tree digest
+  (`EVIDENCE_INVALID`).
 
 ### Run evidence artifact
 
@@ -247,7 +251,9 @@ documented.
   entry returned by `git ls-tree -r -z --full-tree <commit>`, excluding tracked
   supplied evidence/measurement paths inside the repository recorded in the
   artifact's `excluded_paths`. This is computable for the target and for any
-  ancestor commit without a checkout. Commit SHAs accept 40 or 64 hex digits.
+  ancestor commit without a checkout. Measurement artifacts record the full
+  tree digest of their generation commit and are validated against that
+  commit. Commit SHAs accept 40 or 64 hex digits.
 - `playbook_sha256`: SHA-256 of the playbook JSON file.
 - `bench_sha256`, `clean_sha256`, and mutant hashes cover the trusted bench
   files; bench, clean, and mutant paths are validated as literal regular files
@@ -291,7 +297,8 @@ documented.
      matching ancestor evidence; otherwise an older-commit artifact is stale.
      Measurement artifacts must match current code tree/policy/runner/bench/
      clean/mutant hashes, and their recorded generation `sha` must resolve to
-     the target commit or an ancestor of it (otherwise `EVIDENCE_INVALID`).
+     an existing target-or-ancestor commit whose full tree digest equals the
+     recorded `hashes.code_sha256` (otherwise `EVIDENCE_INVALID`).
    - `UNPROVED_REQUIREMENT`: a machine requirement has no fresh PASS record in
      full profile.
    - `ORPHANED_EVIDENCE`: record references a requirement, check, or

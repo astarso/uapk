@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 sys.dont_write_bytecode = True
 from kit_common import (SHA, changed_paths, identifier, keys, literal_path, load, nonempty,
-                        overlaps, require, strings)
+                        overlaps, require, safe_print, strings)
 
 
 def validate(plan):
@@ -75,11 +75,11 @@ def main():
         plan, _ = load(args.plan)
         conflicts = validate(plan)
         for conflict in conflicts:
-            print(conflict)
-        print('CONFLICT' if conflicts else 'OK: checked declared scopes and dependencies only')
+            safe_print(conflict)
+        safe_print('CONFLICT' if conflicts else 'OK: checked declared scopes and dependencies only')
         return 1 if conflicts else 0
     except (OSError, ValueError, RecursionError) as exc:
-        print('BLOCKED:', exc, file=sys.stderr)
+        safe_print('BLOCKED:', exc, file=sys.stderr)
         return 2
 
 

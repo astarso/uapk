@@ -13,7 +13,7 @@ from kit_common import (DEVICE, Finding, HEX64, ID, MAX_JSON, RUNTIME_MODULES, S
                         check_output_dir, clean, digest_file, digest_stream, execute, git, git_blob_raw,
                         git_tree_digest, head, identifier, keys, literal_path, load, nonempty, overlaps,
                         protected_changes, read_config, relative, repo_relative, require, runner_digest,
-                        sha256_bytes, strings, utc, validate_output, validate_review_output)
+                        safe_print, sha256_bytes, strings, utc, validate_output, validate_review_output)
 import evidence
 import measure
 import playbooks
@@ -253,9 +253,11 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
                 if resolved != data['sha']:
                     raise ValueError('measurement sha mismatch')
                 git(root, 'merge-base', '--is-ancestor', data['sha'], target)
+                if git_tree_digest(root, data['sha']) != data['hashes']['code_sha256']:
+                    raise ValueError('measurement tree mismatch')
             except (OSError, subprocess.SubprocessError, ValueError):
                 gate_findings.append(Finding('EVIDENCE_INVALID',
-                                             'Measurement sha is not an ancestor commit',
+                                             'Measurement sha is not a consistent ancestor commit',
                                              {'evidence': path.name}))
                 continue
         supplied_valid.append((path, data, raw_hash, 'measurement' if kind == 'measurement' else 'run'))
@@ -528,42 +530,42 @@ def main():
             for item in data['checks']:
                 if 'measure' in item:
                     measure.load_bench(policy, item['measure'])
-            print('Valid structure. State:', data['state'], '(structural validation only)')
+            safe_print('Valid structure. State:', data['state'], '(structural validation only)')
             if data['state'] == 'draft':
-                print('Define requirements and commands, check coverage, and obtain approval for the configured state. '
+                safe_print('Define requirements and commands, check coverage, and obtain approval for the configured state. '
                       'See .agents/guides/verification.md')
             return 0 if data['state'] == 'configured' else 2
         if args.command == 'measure':
             result = run_measure(args.root, policy, args.check, args.out)
-            print(result['status'], 'measure', args.check, result['reason'] or '',
+            safe_print(result['status'], 'measure', args.check, result['reason'] or '',
                   args.out / 'measurement.json')
             return {'PASS': 0, 'FAIL': 1, 'BLOCKED': 2}[result['status']]
         if args.command == 'replay':
             result = run_replay(args.root, policy, args.evidence, args.out)
             for finding in result.get('findings', []):
-                print(finding['code'], finding['message'], file=sys.stderr)
-            print(result['status'], 'replay', result['reason'] or '',
+                safe_print(finding['code'], finding['message'], file=sys.stderr)
+            safe_print(result['status'], 'replay', result['reason'] or '',
                   f"records={len(result['records'])}", args.out / 'report.json')
             return 0 if result['status'] == 'PASS' else 2
         if args.command == 'review':
             record = review(args.report, args.decision, args.out, args.root)
-            print('REVIEW', record['decision'], record['reviewer'], args.out / 'review.json')
+            safe_print('REVIEW', record['decision'], record['reviewer'], args.out / 'review.json')
             return 0
         result = run(args.root, policy, args.profile, args.base, args.out,
                      plan_path=args.plan, task_id=args.task, evidence_paths=args.evidence)
         for check in result['checks']:
             if check['status'] in ('FAIL', 'BLOCKED') or check.get('evidence_integrity') == 'FAIL':
                 reason = 'EVIDENCE_INTEGRITY_FAILURE' if check.get('evidence_integrity') == 'FAIL' else check['reason']
-                print(check['id'], reason or check['exit_code'], args.out / check['log'], file=sys.stderr)
+                safe_print(check['id'], reason or check['exit_code'], args.out / check['log'], file=sys.stderr)
         for finding in result.get('findings', []):
-            print(finding['code'], finding['message'], file=sys.stderr)
+            safe_print(finding['code'], finding['message'], file=sys.stderr)
         skipped = sum(c['status'] == 'NOT_RUN' for c in result['checks'])
-        print(result['status'], result['profile'], result['reason'] or '',
+        safe_print(result['status'], result['profile'], result['reason'] or '',
               f"NOT_RUN={skipped} manual={len(result['manual_requirements'])}", args.out / 'report.json')
         return {'PASS': 0, 'FAIL': 1, 'BLOCKED': 2}[result['status']]
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError,
             TypeError, KeyError, RecursionError, OverflowError) as exc:
-        print('BLOCKED:', exc, file=sys.stderr)
+        safe_print('BLOCKED:', exc, file=sys.stderr)
         return 2
 
 

@@ -59,7 +59,7 @@ python3 .agents/tools/adr.py check
 python3 .agents/tools/adr.py check --base "$BASE_SHA"
 ```
 
-The first command checks current records, required sections, and links. The second also compares filenames and status transitions against the trusted commit the reviewer specifies. Never delete or rename published records.
+The first command checks current records, required sections, and links. The second also compares filenames and status transitions against the trusted commit the reviewer specifies. `check --base` rejects Git directory, work-tree, index, object-store, alternate-object, and namespace environment overrides (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE`). Never delete or rename published records.
 
 An independent reviewer must verify approvals, assess report contents, and check that the original meaning survives edits. Include the registry in [protected paths](verification.md).
 

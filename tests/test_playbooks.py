@@ -109,3 +109,7 @@ class PlaybookTests(unittest.TestCase):
                 playbooks.load_playbook(directory, 'sample')
             with self.assertRaisesRegex(ValueError, 'does not match file name'):
                 playbooks.validate_playbook_dir(directory)
+            deep = directory / 'deep.json'
+            deep.write_text('[' * 20000 + ']' * 20000)
+            with self.assertRaisesRegex(ValueError, 'nesting is too deep'):
+                playbooks.load_playbook(directory, 'deep')

@@ -11,7 +11,7 @@ import tempfile
 
 from kit_common import (RUNTIME_MODULES, check_output_dir, clean, digest_file, execute, git, git_tree_digest,
                         head, identifier, keys, literal_path, load, read_config, require, runner_digest,
-                        sha256_bytes)
+                        sha256_bytes, text_path)
 
 BENCH_VERSION = 1
 MUTANT_STATUSES = frozenset({'KILLED', 'SURVIVED', 'INVALID'})
@@ -48,7 +48,7 @@ def load_bench(policy_path, measure_config):
     require(isinstance(measure_config, dict), 'Invalid measure configuration')
     bench_rel = measure_config.get('bench')
     require(literal_path(bench_rel), 'Invalid bench path')
-    bench_path = _trusted_file(policy_dir / bench_rel, policy_dir)
+    bench_path = _trusted_file(policy_dir / text_path(bench_rel), policy_dir)
     data, bench_hash = load(bench_path)
     keys(data, 'version target mutants', 'Bench', optional='clean')
     require(type(data['version']) is int and data['version'] == BENCH_VERSION, 'Invalid bench version')
@@ -57,7 +57,7 @@ def load_bench(policy_path, measure_config):
     clean_hash = None
     if 'clean' in data:
         require(literal_path(data['clean']), 'Bench clean must be a literal path')
-        clean_file = _trusted_file(bench_path.parent / data['clean'], policy_dir)
+        clean_file = _trusted_file(bench_path.parent / text_path(data['clean']), policy_dir)
         clean_hash = digest_file(clean_file)
     require(isinstance(data['mutants'], list) and data['mutants'], 'Bench mutants must be a nonempty list')
     require(len(data['mutants']) <= 1024, 'Bench exceeds 1024 mutants')
@@ -72,7 +72,7 @@ def load_bench(policy_path, measure_config):
                 f'{mid}: bench mutant ID is reserved (acceptance/accepted)')
         require(identifier(item['class']), f'{mid}: invalid mutant class')
         require(literal_path(item['file']), f'{mid}: invalid mutant file path')
-        path = _trusted_file(bench_path.parent / item['file'], policy_dir)
+        path = _trusted_file(bench_path.parent / text_path(item['file']), policy_dir)
         mutants.append(Mutant(mid, item['class'], path, digest_file(path)))
         seen_lower.add(mid.lower())
     return Bench(data['target'], clean_file, clean_hash, tuple(mutants), bench_hash)
@@ -111,7 +111,7 @@ def staged_copy(root, output=None, *, target=None, source=None):
         staged = staged.resolve()
         _copy_tracked(Path(root), staged)
         if target is not None and source is not None:
-            destination = staged / target
+            destination = staged / text_path(target)
             require(destination.parent.resolve().is_relative_to(staged),
                     'Bench target escapes the staged copy')
             destination.parent.mkdir(parents=True, exist_ok=True)

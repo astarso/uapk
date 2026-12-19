@@ -1039,7 +1039,8 @@ class VerifyTests(unittest.TestCase):
         self.plan['base'] = self.base
         measurement = {
             'version': 1, 'kind': 'measurement', 'check': 'unit', 'sha': self.base,
-            'hashes': {'code_sha256': '1' * 64, 'policy_sha256': '2' * 64,
+            'hashes': {'code_sha256': verify.git_tree_digest(self.root, self.base),
+                       'policy_sha256': '2' * 64,
                        'runner_sha256': '3' * 64, 'bench_sha256': '4' * 64,
                        'clean_sha256': None, 'mutants': {'m1': '5' * 64}},
             'observation': {
@@ -1094,7 +1095,7 @@ class VerifyTests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, 'Remove Git'):
                 self.run_checks()
 
-    def test_timeout_race_with_zero_exit_is_consistent_pass(self):
+    def test_timeout_race_with_zero_exit_is_consistent_failure(self):
         class FakeProcess:
             pid = 12345
             returncode = 0
@@ -1113,6 +1114,68 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(result['status'], 'FAIL')
         self.assertEqual(result['exit_code'], 1)
         self.assertEqual(result['reason'], 'TIMEOUT')
+
+    def test_bug_fix_same_check_requires_same_check_id(self):
+        custom = policy()
+        custom['checks'][0]['evidence_kind'] = 'regression'
+        custom['checks'][1]['evidence_kind'] = 'regression'
+        custom['checks'][1]['argv'] = [sys.executable, '-c', 'raise SystemExit(1)']
+        self.p = custom
+        self.plan['tasks'][0]['playbook'] = 'bug-fix'
+        self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
+        (self.root / 'src').mkdir()
+        (self.root / 'src' / 'a').write_text('v1')
+        self.commit()
+        fail_out = self.folder / 'same-check-fail'
+        failing = verify.run(self.root, self.path, 'full', self.base, fail_out,
+                             plan_path=self.plan_path, task_id='T-01')
+        self.assertEqual(failing['status'], 'FAIL')
+        (self.root / 'src' / 'a').write_text('v2')
+        self.commit()
+        final = verify.run(self.root, self.path, 'full', self.base, self.folder / 'same-check-final',
+                           plan_path=self.plan_path, task_id='T-01',
+                           evidence_paths=[fail_out / 'evidence.json'])
+        self.assertEqual(final['status'], 'FAIL')
+        self.assertEqual(final['reason'], 'PLAYBOOK_EVIDENCE_MISSING')
+        self.assertIn('PLAYBOOK_EVIDENCE_MISSING', {f['code'] for f in final['findings']})
+
+    def test_unicode_policy_cwd_in_ascii_locale(self):
+        (self.root / 'café').mkdir()
+        (self.root / 'café' / 'marker.txt').write_text('x')
+        self.commit()
+        self.plan['tasks'][0]['writes'].append('café')
+        self.p['checks'][0]['cwd'] = 'café'
+        self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                              '--policy', str(self.path), 'run', '--profile', 'full', '--base', self.base,
+                              '--plan', str(self.plan_path), '--task', 'T-01', '--out', str(self.out)],
+                             env=dict(os.environ, LC_ALL='C', PYTHONUTF8='0', PYTHONCOERCECLOCALE='0'),
+                             capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(b'PASS full', run.stdout)
+
+    def test_find_acceptance_keys_handles_deep_and_wide(self):
+        nested = {'accepted': 'yes'}
+        for _ in range(5000):
+            nested = {'k': nested}
+        finding = evidence.find_acceptance_keys(nested)
+        self.assertIsNotNone(finding)
+        self.assertIsNone(evidence.find_acceptance_keys([0] * 200000))
+
+    def test_ascii_stdout_does_not_change_exit_status(self):
+        self.path.write_text(json.dumps(self.p))
+        self.plan_path.write_text(json.dumps(self.plan))
+        out = self.folder / 'out-проверка'
+        run = subprocess.run([sys.executable, '-B', verify.__file__, '--root', str(self.root),
+                              '--policy', str(self.path), 'run', '--profile', 'full', '--base', self.base,
+                              '--plan', str(self.plan_path), '--task', 'T-01', '--out', str(out)],
+                             env=dict(os.environ, PYTHONIOENCODING='ascii'), capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(b'PASS full', run.stdout)
+        self.assertNotIn(b'Traceback', run.stderr)
+        self.assertEqual(json.loads((out / 'report.json').read_text())['status'], 'PASS')
 
     def test_cli_plan_self_acceptance_writes_report(self):
         plan = copy.deepcopy(self.plan)
