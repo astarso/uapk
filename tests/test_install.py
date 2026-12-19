@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from pathlib import Path
 import shutil
@@ -68,6 +69,24 @@ class InstallationTests(unittest.TestCase):
                              cwd=self.root, capture_output=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn(b'State: configured', run.stdout)
+
+    def test_manifest_includes_license_without_installing_it(self):
+        install.install(self.root)
+        self.assertFalse((self.root / 'LICENSE').exists())
+        self.assertIn(install.ROOT / 'LICENSE', list(install.sources()))
+        run = subprocess.run([sys.executable, '-B', 'install.py', '--dry-run', str(self.root.parent / 'other')],
+                             capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        payload = install.payload()
+        self.assertNotIn(Path('LICENSE'), payload)
+
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX byte arguments')
+    def test_non_utf8_target_does_not_traceback(self):
+        bad = os.fsdecode(os.fsencode(self.root.parent) + b'/bad-\xff-target')
+        run = subprocess.run([sys.executable, '-B', 'install.py', '--dry-run', bad], capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertNotIn(b'Traceback', run.stderr)
+        self.assertIn(b'Checked 59 files.', run.stdout)
 
     def test_agent_install_protocol_is_distribution_only(self):
         self.assertIn('INSTALL.md', install.DISTRIBUTION)

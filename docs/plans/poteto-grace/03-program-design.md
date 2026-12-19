@@ -6,14 +6,14 @@ Created:
 
 - `.agents/tools/kit_common.py` — shared validation, JSON, hashing, Git, output-guard, and command-execution helpers. Removes `workplan -> verify` import direction; lets measure/replay/verify share `execute`.
 - `.agents/tools/playbooks.py` — playbook schema loader/validator and required-evidence rule evaluation.
-- `.agents/tools/evidence.py` — evidence/measurement/review-decision schemas, hash checks, drift classification, playbook-rule matching helpers, self-acceptance scan.
+- `.agents/tools/evidence.py` — evidence/measurement/review-decision schemas, hash checks, drift classification, review validation, self-acceptance scan.
 - `.agents/tools/measure.py` — bench loading, staged copies, mutant classification, measurement artifact.
 - `.agents/tools/replay.py` — replay execution and consistency report.
 - `.agents/playbooks/bug-fix.json`, `.agents/playbooks/feature.json`, `.agents/playbooks/refactoring.json` — three JSON playbooks.
 - `.agents/rules/principles.md` — six short principles with triggers and enforcement type.
 - `.agents/guides/playbooks.md` — routing, steps, evidence kinds, reviewer criteria, acceptance workflow.
 - `docs/adr/0001-poteto-grace-discipline.md` — ADR for the v2 discipline decision (recorded after implementation checks, before final gate).
-- `tests/test_playbooks.py`, `tests/test_measure.py`, `tests/test_replay.py`, `tests/test_review.py` — new behavior tests.
+- `tests/test_playbooks.py`, `tests/test_measure.py`, `tests/test_replay.py`, `tests/test_review.py`, `tests/test_docs.py` — new behavior and documentation-contract tests.
 
 Changed:
 
@@ -152,15 +152,17 @@ def build_run_evidence(task: str, playbook: Playbook, base: str, sha: str,
                        excluded_paths: Sequence[str] = ()) -> dict[str, object]: ...
 def validate_run_evidence(data: dict) -> list[Finding]: ...
 def validate_measurement(data: dict) -> list[Finding]: ...
-def record_hashes(record: dict) -> dict[str, str]: ...
-def hashes_equal(record: Mapping[str, object], current: Mapping[str, object],
+def validate_evidence_blob(raw: bytes) -> str | None: ...
+def hashes_equal(hashes: Mapping[str, object], current: Mapping[str, object],
                  keys: Sequence[str]) -> list[str]: ...
 def drift_findings(artifact: dict, policy: dict, current_hashes: Mapping[str, str],
                    ancestor_predicate: Callable[[dict], bool] | None) -> list[Finding]: ...
 def coverage_findings(policy: dict, fresh_records: Sequence[dict],
                       profile: str) -> list[Finding]: ...
 def validate_measurements_for_policy(policy: dict, measurements: Sequence[dict],
-                                     current_hashes: Mapping[str, str]) -> list[Finding]: ...
+                                     current_hashes: Mapping[str, str],
+                                     benches: Mapping[str, object],
+                                     profile: str) -> list[Finding]: ...
 def validate_review_decision(report: dict, report_sha256: str, decision: dict) -> list[Finding]: ...
 def build_review_record(report: dict, report_sha256: str, decision: dict) -> dict[str, object]: ...
 ```
@@ -182,11 +184,14 @@ class Mutant:
 class Bench:
     target: str
     clean: Path | None
+    clean_sha256: str | None
     mutants: tuple[Mutant, ...]
     sha256: str
 
 def load_bench(policy_path: Path, measure_config: dict) -> Bench: ...
-def staged_copy(root: Path, output: Path) -> Iterator[Path]: ...
+@contextmanager
+def staged_copy(root: Path, output: Path | None = None, *,
+                target: str | None = None, source: Path | None = None) -> Iterator[Path]: ...
 def classify_mutant(result: dict) -> str: ...
 def measure_check(root: Path, policy_path: Path, policy: dict, check_id: str,
                   output: Path, runner_sha256: str) -> dict[str, object]: ...
@@ -199,7 +204,9 @@ def run_measure(root: Path, policy_path: Path, check_id: str, output: Path) -> d
 REPLAY_VERSION: int = 1
 
 def replay_evidence(root: Path, policy_path: Path, evidence_path: Path,
-                    output: Path, runner_sha256: str) -> dict[str, object]: ...
+                    output: Path, runner_sha256: str, *, policy: dict | None = None,
+                    policy_hash: str | None = None, catalog: dict | None = None,
+                    target: str | None = None) -> dict[str, object]: ...
 def run_replay(root: Path, policy_path: Path, evidence_path: Path,
                output: Path) -> dict[str, object]: ...
 ```
@@ -241,7 +248,9 @@ Re-exported from `verify` for existing callers/tests: `load`, `head`, `clean`,
   verified by `measure.load_bench`; `min_kill_rate` is `int`/`float` (not
   `bool`) with `0 < min_kill_rate <= 1`.
 - Same ID/device/log-name/argv/cwd/timeout/tier/coverage/protected-path rules
-  as v1. `validate` also calls `playbooks.validate_playbook_dir(policy_dir / 'playbooks')`.
+  as v1. The Python API `verify.validate()` validates the policy structure only;
+  the CLI `validate`, `run`, and `replay` also load and validate the playbook
+  directory, and CLI `validate` validates configured measure benches.
 
 ### CLI arguments
 
@@ -288,11 +297,9 @@ measure gates are deferred to `full`; `review` rejects non-`full` reports.
 **Measure:**
 
 ```text
-main -> verify.run_measure -> measure.run_measure
- -> load/validate_v2
- -> kit_common.clean/head
- -> measure.load_bench(policy_path, check['measure'])
+main -> verify.run_measure
  -> measure.measure_check
+    -> load/validate_v2/clean/head/load_bench/output guards/input recheck
     -> for clean and each mutant: measure.staged_copy -> kit_common.execute
     -> measure.classify_mutant
  -> write measurement.json + logs, return status
@@ -301,14 +308,14 @@ main -> verify.run_measure -> measure.run_measure
 **Replay:**
 
 ```text
-main -> verify.run_replay -> replay.run_replay
- -> load/validate_v2, load_playbook
- -> load evidence, evidence.validate_run_evidence, find_acceptance_keys
- -> kit_common.clean/head/runner_digest/git_tree_digest
- -> compare sha/policy/runner/playbook hashes
- -> for each record: kit_common.execute
- -> compare recorded status + exit_code, collect mismatches
- -> write replay report.json + logs
+main -> verify.run_replay
+ -> load/validate_v2, load_playbook, clean output guard
+ -> replay.replay_evidence
+    -> load evidence, find_acceptance_keys, validate_run_evidence
+    -> kit_common.clean/head/runner_digest/git_tree_digest, validate base and excluded paths
+    -> compare policy/runner/playbook hashes
+    -> for each record: kit_common.execute -> compare recorded status + exit_code
+    -> write replay report.json + logs
 ```
 
 **Review:**

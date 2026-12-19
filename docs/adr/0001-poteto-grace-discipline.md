@@ -2,9 +2,9 @@
 
 - Status: accepted
 - Date: 2026-12-19
-- Implementation: VERIFIED
-- Verified SHA: fed772a1f6dd0798754edce57da9bd773404d3ad
-- Evidence: docs/plans/poteto-grace/ACCEPTANCE.md (203 tests OK on fed772a)
+- Implementation: IN_PROGRESS
+- Verified SHA: -
+- Evidence: -
 - Owner: Project owner
 - Approval: Approved by the project owner at architecture and program-design gates on 2026-12-19
 - Supersedes: -
@@ -31,7 +31,7 @@ Machine requirements now need fresh evidence tied to the actual run, and agents 
 
 ## Verification and implementation
 
-The implementation adds `kit_common.py`, `playbooks.py`, `evidence.py`, `measure.py`, and `replay.py`, extends `verify.py` and `workplan.py`, and updates the installer and checksum manifest. Regression tests cover policy v1 rejection, scope violations, stale/orphan/unproved evidence, missing observation/defeater, self-acceptance keys, playbook rules including the bug-fix ancestor chain, measure outcomes, replay mismatches, and reviewer decision binding. Independent acceptance of the implementation remains pending a separate reviewer; this record does not claim verified acceptance.
+The implementation adds `kit_common.py`, `playbooks.py`, `evidence.py`, `measure.py`, and `replay.py`, extends `verify.py` and `workplan.py`, and updates the installer and checksum manifest. Regression tests cover policy v1 rejection, scope violations, stale/orphan/unproved evidence, missing observation/defeater, self-acceptance keys, playbook rules including the bug-fix ancestor chain, measure outcomes, replay mismatches, and reviewer decision binding. A fresh independent audit revoked the earlier acceptance and identified remaining defects; the current revision is being re-verified and is recorded in [ACCEPTANCE.md](../plans/poteto-grace/ACCEPTANCE.md). This ADR is marked VERIFIED only after the current revision passes independent review.
 
 ## Sources and references
 

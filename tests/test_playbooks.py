@@ -90,7 +90,22 @@ class PlaybookTests(unittest.TestCase):
                     playbooks.validate_playbook(data)
 
     def test_playbook_loader_rejects_bad_file(self):
-        data = copy.deepcopy(sample())
-        data['id'] = 'wrong'
-        with self.assertRaises(ValueError):
-            playbooks.validate_playbook(data, 'sample')
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            valid = directory / 'sample.json'
+            valid.write_text(json.dumps(sample()))
+            loaded = playbooks.load_playbook(directory, 'sample')
+            self.assertEqual(loaded.id, 'sample')
+            self.assertEqual(len(loaded.sha256), 64)
+            self.assertEqual(set(playbooks.validate_playbook_dir(directory)), {'sample'})
+            data = copy.deepcopy(sample())
+            data['id'] = 'wrong'
+            with self.assertRaisesRegex(ValueError, 'does not match file name'):
+                playbooks.validate_playbook(data, 'sample')
+            valid.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'does not match file name'):
+                playbooks.load_playbook(directory, 'sample')
+            with self.assertRaisesRegex(ValueError, 'does not match file name'):
+                playbooks.validate_playbook_dir(directory)

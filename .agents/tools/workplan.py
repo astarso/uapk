@@ -64,7 +64,7 @@ def task_by_id(plan, task_id):
 
 def scope_violations(root, base, target, writes):
     return [path for path in changed_paths(root, base, target)
-            if not any(overlaps(path, allowed) for allowed in writes)]
+            if not any(path == allowed or path.startswith(allowed + '/') for allowed in writes)]
 
 
 def main():

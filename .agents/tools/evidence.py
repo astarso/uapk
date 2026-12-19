@@ -3,7 +3,7 @@
 import json
 import math
 
-from kit_common import Finding, HEX64, SHA, identifier, keys, literal_path, nonempty, unique_pairs
+from kit_common import DEVICE, Finding, HEX64, SHA, identifier, keys, literal_path, nonempty, unique_pairs
 
 EVIDENCE_VERSION = 1
 MEASUREMENT_VERSION = 1
@@ -42,21 +42,22 @@ def _valid_commit_sha(value):
 
 
 def find_acceptance_keys(value, path='$'):
-    if isinstance(value, dict):
-        for key, item in value.items():
-            here = f'{path}.{key}'
-            if isinstance(key, str) and key.lower() in FORBIDDEN_KEYS:
-                return Finding('SELF_ACCEPTANCE_FORBIDDEN',
-                               f'Agent-controlled input must not declare acceptance: {here}',
-                               {'path': here})
-            found = find_acceptance_keys(item, here)
-            if found:
-                return found
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            found = find_acceptance_keys(item, f'{path}[{index}]')
-            if found:
-                return found
+    stack = [(value, path)]
+    while stack:
+        current, where = stack.pop()
+        if isinstance(current, dict):
+            children = []
+            for key, item in current.items():
+                here = f'{where}.{key}'
+                if isinstance(key, str) and key.lower() in FORBIDDEN_KEYS:
+                    return Finding('SELF_ACCEPTANCE_FORBIDDEN',
+                                   f'Agent-controlled input must not declare acceptance: {here}',
+                                   {'path': here})
+                children.append((item, here))
+            stack.extend(reversed(children))
+        elif isinstance(current, list):
+            children = [(item, f'{where}[{index}]') for index, item in enumerate(current)]
+            stack.extend(reversed(children))
     return None
 
 
@@ -251,7 +252,7 @@ def validate_run_evidence(data):
 def validate_evidence_blob(raw):
     try:
         data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_pairs)
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict) or find_acceptance_keys(data) is not None:
         return None
@@ -524,8 +525,6 @@ def measurement_drift_findings(artifact, policy, current_hashes, benches):
                         {'check': check_id})]
     bench = benches[check_id]
     mismatched = []
-    if artifact.get('sha') != current_hashes.get('sha'):
-        mismatched.append('sha')
     hashes = artifact.get('hashes', {})
     for key in ('code_sha256', 'policy_sha256', 'runner_sha256'):
         if hashes.get(key) != current_hashes.get(key):
@@ -640,33 +639,36 @@ def validate_review_decision(report, report_sha256, decision):
         findings.append(Finding('REVIEW_INVALID', 'Report checks must be a nonempty list'))
     else:
         seen = set()
+        seen_lower = set()
         for item in checks:
             if not isinstance(item, dict):
                 findings.append(Finding('REVIEW_INVALID', 'Report check is not a clean PASS'))
                 break
             try:
                 keys(item, 'id status exit_code reason argv cwd requirements duration_seconds log log_sha256',
-                     'Report check', optional='evidence_integrity')
+                     'Report check')
             except ValueError as exc:
                 findings.append(Finding('REVIEW_INVALID', str(exc)))
                 break
             data = item
-            if (not identifier(data['id']) or data['status'] != 'PASS' or
+            reqs = data['requirements']
+            if (not identifier(data['id']) or DEVICE.match(data['id']) or data['status'] != 'PASS' or
                     not _is_int(data['exit_code']) or data['exit_code'] != 0 or
-                    data['reason'] is not None or data.get('evidence_integrity') == 'FAIL' or
+                    data['reason'] is not None or
                     not (isinstance(data['argv'], list) and data['argv'] and
                          all(nonempty(x) for x in data['argv'])) or
-                    not nonempty(data['cwd']) or
-                    not (isinstance(data['requirements'], list) and data['requirements'] and
-                         all(identifier(x) for x in data['requirements'])) or
+                    not (data['cwd'] == '.' or literal_path(data['cwd'])) or
+                    not (isinstance(reqs, list) and reqs and all(identifier(x) for x in reqs) and
+                         len(set(reqs)) == len(reqs)) or
                     not (_is_number(data['duration_seconds']) and 0 <= data['duration_seconds'] <= 172800) or
                     data['log'] != f"{data['id']}.log" or not _valid_hash(data['log_sha256'])):
                 findings.append(Finding('REVIEW_INVALID', 'Report check is not a clean PASS'))
                 break
-            if data['id'] in seen:
+            if data['id'] in seen or data['id'].lower() in seen_lower:
                 findings.append(Finding('REVIEW_INVALID', 'Duplicate report check ID'))
                 break
             seen.add(data['id'])
+            seen_lower.add(data['id'].lower())
     if not isinstance(decision, dict):
         return findings + [Finding('REVIEW_INVALID', 'Reviewer decision must be a JSON object')]
     try:

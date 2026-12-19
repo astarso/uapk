@@ -197,7 +197,7 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         if not (isinstance(data, dict) and data.get('kind') in ('run-evidence', 'measurement')):
             continue
         relative = repo_relative(path, root)
-        if relative is not None:
+        if relative is not None and literal_path(relative):
             raw = git_blob_raw(root, target, relative)
             if raw is not None and evidence.validate_evidence_blob(raw) is not None:
                 exclude_set.add(relative)
@@ -344,20 +344,25 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
             continue
         log = output / check['log']
         try:
-            intact = (not log.is_symlink() and os.path.samestat(log_stats[check['id']], log.lstat()) and
+            stat_entry = log_stats.get(check['id'])
+            intact = (stat_entry is not None and not log.is_symlink() and
+                      os.path.samestat(stat_entry, log.lstat()) and
                       digest_file(log) == check['log_sha256'])
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             intact = False
         if not intact:
             report['status'] = 'BLOCKED'
             report['reason'] = 'EVIDENCE_INTEGRITY_FAILURE'
             check['evidence_integrity'] = 'FAIL'
 
+    ancestor_evidence_expected = (profile == 'full' and
+                                  any(rule.subject == 'ancestor' for rule in playbook.required_evidence))
     for path, artifact, raw_hash, kind in supplied_valid:
         if kind == 'run':
-            drift = evidence.drift_findings(artifact, policy, current_hashes, valid_ancestor)
+            drift = evidence.drift_findings(artifact, policy, current_hashes,
+                                            valid_ancestor if ancestor_evidence_expected else None)
             gate_findings.extend(drift)
-            if not drift and valid_ancestor(artifact):
+            if ancestor_evidence_expected and not drift and valid_ancestor(artifact):
                 ancestor_records.extend(artifact['records'])
         else:
             drift = evidence.measurement_drift_findings(artifact, policy, current_hashes, benches)

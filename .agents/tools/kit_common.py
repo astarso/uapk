@@ -17,6 +17,8 @@ HEX64 = re.compile(r'[0-9a-f]{64}\Z')
 MAX_JSON = 4 * 1024 * 1024
 DEVICE = re.compile(r'(?i)(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)')
 RUNTIME_MODULES = ('kit_common.py', 'workplan.py', 'playbooks.py', 'evidence.py', 'measure.py', 'replay.py', 'verify.py')
+GIT_ENV_OVERRIDES = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
+                     'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE')
 
 
 @dataclass(frozen=True)
@@ -57,14 +59,29 @@ def repo_relative(path, root):
     except OSError:
         resolved = Path(path).resolve()
     try:
-        return resolved.relative_to(Path(root).resolve()).as_posix()
+        relative = resolved.relative_to(Path(root).resolve())
     except ValueError:
         return None
+    parts = []
+    for part in relative.parts:
+        try:
+            parts.append(os.fsencode(part).decode('utf-8'))
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            return None
+    return '/'.join(parts)
+
+
+def git_path_arg(path):
+    return os.fsdecode(path.encode('utf-8'))
 
 
 def load(path):
     raw = read_config(path)
-    return json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_pairs), hashlib.sha256(raw).hexdigest()
+    try:
+        data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_pairs)
+    except RecursionError as exc:
+        raise ValueError('JSON nesting is too deep') from exc
+    return data, hashlib.sha256(raw).hexdigest()
 
 
 def keys(obj, expected, label, optional=''):
@@ -121,27 +138,29 @@ def clean(root):
 
 
 def git_blob_raw(root, commit, path):
+    path_bytes = path.encode('utf-8')
+    arg = git_path_arg(path)
     try:
-        tree = git(root, 'ls-tree', '-z', commit, '--', path)
-    except (OSError, subprocess.SubprocessError, ValueError):
+        tree = git(root, '--literal-pathspecs', 'ls-tree', '-z', commit, '--', arg)
+    except (OSError, subprocess.SubprocessError, ValueError, UnicodeEncodeError):
         return None
     entries = [entry for entry in tree.split(b'\x00') if entry]
     if len(entries) != 1:
         return None
     meta, sep, name = entries[0].partition(b'\t')
     fields = meta.split(b' ')
-    if (sep != b'\t' or name != os.fsencode(path) or len(fields) < 3 or
+    if (sep != b'\t' or name != path_bytes or len(fields) < 3 or
             fields[1] != b'blob' or fields[0] not in (b'100644', b'100755')):
         return None
     try:
-        size = int(git(root, 'cat-file', '-s', f'{commit}:{path}').decode('ascii').strip())
-    except (OSError, subprocess.SubprocessError, ValueError, UnicodeDecodeError):
+        size = int(git(root, 'cat-file', '-s', f'{commit}:{arg}').decode('ascii').strip())
+    except (OSError, subprocess.SubprocessError, ValueError, UnicodeDecodeError, UnicodeEncodeError):
         return None
     if size < 0 or size > MAX_JSON:
         return None
     try:
-        raw = git(root, 'cat-file', 'blob', f'{commit}:{path}')
-    except (OSError, subprocess.SubprocessError):
+        raw = git(root, 'cat-file', 'blob', f'{commit}:{arg}')
+    except (OSError, subprocess.SubprocessError, UnicodeEncodeError):
         return None
     if len(raw) > MAX_JSON:
         return None
@@ -185,7 +204,7 @@ def sha256_json(value):
 
 
 def git_tree_digest(root, commit, exclude=()):
-    excluded = {os.fsencode(path) for path in exclude}
+    excluded = {path.encode('utf-8') for path in exclude}
     raw = git(root, 'ls-tree', '-r', '-z', '--full-tree', commit)
     digest = hashlib.sha256()
     for entry in raw.split(b'\x00'):
@@ -226,8 +245,8 @@ def validate_output(root, output):
             require(part.parent.is_dir(), f'Missing directory before ..: {part.parent}')
     require(not output.is_symlink(), '--out must not be a symbolic link')
     root, output = root.resolve(), output.resolve()
-    require(not any(k in os.environ for k in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR')),
-            'Remove Git directory or index overrides from the environment')
+    require(not any(k in os.environ for k in GIT_ENV_OVERRIDES),
+            'Remove Git directory, object-store, or index overrides from the environment')
     require(not output.is_relative_to(root), 'The evidence directory must be outside the repository')
     try:
         top = Path(os.fsdecode(git(root, 'rev-parse', '--show-toplevel')).removesuffix('\n')).resolve()
@@ -248,7 +267,15 @@ def validate_review_output(root, output):
         if part.name == '..':
             require(part.parent.is_dir(), f'Missing directory before ..: {part.parent}')
     require(not output.is_symlink(), '--out must not be a symbolic link')
+    require(not any(k in os.environ for k in GIT_ENV_OVERRIDES),
+            'Remove Git directory, object-store, or index overrides from the environment')
     root, output = Path(root).resolve(), output.resolve()
+    require(root.is_dir(), f'--root must be an existing directory: {root}')
+    try:
+        top = Path(os.fsdecode(git(root, 'rev-parse', '--show-toplevel')).removesuffix('\n')).resolve()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f'--root must point to a Git repository root: {root}') from exc
+    require(top == root, '--root must point to a Git repository root')
     require(not output.is_relative_to(root), 'The review directory must be outside the repository')
     return root, output
 
@@ -263,7 +290,15 @@ def execute(root, item, output, log_name=None):
     log = output / (log_name or (item['id'] + '.log'))
     result = {'id': item['id'], 'status': 'BLOCKED', 'exit_code': None, 'reason': None,
               'argv': item['argv'], 'cwd': item['cwd'], 'requirements': item['requirements']}
-    with log.open('xb+') as f:
+    log_hash = hashlib.sha256(b'').hexdigest()
+    log_stat = None
+    try:
+        stream = log.open('xb+')
+    except OSError as exc:
+        result.update(reason=f'Cannot open log: {exc}', duration_seconds=round(time.monotonic() - started, 3),
+                      log=log.name, log_sha256=log_hash)
+        return result, log_stat
+    with stream as f:
         try:
             cwd = (root / item['cwd']).resolve(strict=True)
             require(cwd.is_dir() and cwd.is_relative_to(root), 'cwd must be a directory inside the repository')
@@ -282,12 +317,19 @@ def execute(root, item, output, log_name=None):
                 else:
                     proc.kill()
                 proc.wait()
-                result.update(status='FAIL', reason='TIMEOUT', exit_code=proc.returncode)
+                if proc.returncode == 0:
+                    result.update(status='PASS', reason=None, exit_code=0)
+                else:
+                    result.update(status='FAIL', reason='TIMEOUT',
+                                  exit_code=proc.returncode if type(proc.returncode) is int and proc.returncode != 0 else 1)
         except (OSError, ValueError) as exc:
-            result['reason'] = str(exc)
+            result.update(status='BLOCKED', exit_code=None, reason=str(exc))
         # Hash the open file even if the command replaced the path.
-        f.seek(0)
-        log_hash = digest_stream(f)
-        log_stat = os.fstat(f.fileno())
+        try:
+            f.seek(0)
+            log_hash = digest_stream(f)
+            log_stat = os.fstat(f.fileno())
+        except OSError as exc:
+            result.update(status='BLOCKED', exit_code=None, reason=f'Cannot read log: {exc}')
     result.update(duration_seconds=round(time.monotonic() - started, 3), log=log.name, log_sha256=log_hash)
     return result, log_stat

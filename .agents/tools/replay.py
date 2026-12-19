@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from kit_common import (Finding, RUNTIME_MODULES, SHA, check_output_dir, clean, digest_file, execute,
+from kit_common import (Finding, RUNTIME_MODULES, SHA, check_output_dir, clean, digest_file, execute, git,
                         git_blob_raw, git_tree_digest, head, load, read_config, require, runner_digest,
                         sha256_bytes, utc)
 
@@ -31,7 +31,7 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
     checks = {item['id']: item for item in policy['checks']}
     starts = utc()
     report = {'version': REPLAY_VERSION, 'kind': 'replay-report', 'scope': 'replay-consistency',
-              'sha': target, 'policy_sha256': policy_hash, 'runner_sha256': runner_sha256,
+              'sha': target, 'base': None, 'policy_sha256': policy_hash, 'runner_sha256': runner_sha256,
               'evidence_sha256': None, 'playbook': None, 'started_at': starts,
               'status': 'BLOCKED', 'reason': None, 'findings': [], 'records': [], 'finished_at': None}
     findings = []
@@ -59,10 +59,19 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
         playbook_ref = artifact['playbook']
         loaded_playbook = catalog.get(playbook_ref['id'])
         report['playbook'] = {'id': playbook_ref['id'], 'sha256': playbook_ref['sha256']}
+        report['base'] = artifact['base']
         if loaded_playbook is None:
             findings.append(Finding('EVIDENCE_INVALID',
                                     f"Evidence references an unknown playbook: {playbook_ref['id']}",
                                     {'playbook': playbook_ref['id']}))
+        try:
+            resolved = git(root, 'rev-parse', '--verify', artifact['base'] + '^{commit}').decode().strip()
+            if resolved != artifact['base']:
+                raise ValueError('base commit mismatch')
+            git(root, 'merge-base', '--is-ancestor', artifact['base'], target)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            findings.append(Finding('EVIDENCE_INVALID', 'Evidence base is not an ancestor commit',
+                                    {'base': artifact['base']}))
         if not clean_worktree():
             findings.append(Finding('DIRTY_WORKTREE', 'Worktree must be clean for replay'))
         if loaded_playbook is not None and clean_worktree() and not findings:
@@ -128,7 +137,8 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
         for check_id, (result, log_stat) in executed.items():
             log = output / result['log']
             try:
-                intact = (not log.is_symlink() and os.path.samestat(log_stat, log.lstat()) and
+                intact = (log_stat is not None and not log.is_symlink() and
+                          os.path.samestat(log_stat, log.lstat()) and
                           digest_file(log) == result['log_sha256'])
             except (OSError, ValueError):
                 intact = False

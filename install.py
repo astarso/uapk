@@ -10,10 +10,10 @@ import sys
 ROOT = Path(__file__).resolve().parent
 DISTRIBUTION = {
     '.gitattributes', '.gitignore', 'install.py', 'INSTALL.md', 'README.md', 'README.ru.md', 'CHANGELOG.md',
-    'docs/agent-evaluation.md',
+    'LICENSE', 'docs/agent-evaluation.md',
     'tests/__init__.py', 'tests/test_install.py', 'tests/test_adr.py',
     'tests/test_verify.py', 'tests/test_workplan.py', 'tests/test_playbooks.py', 'tests/test_measure.py',
-    'tests/test_replay.py', 'tests/test_review.py',
+    'tests/test_replay.py', 'tests/test_review.py', 'tests/test_docs.py',
 }
 ADR = Path('docs/adr/README.md')
 
@@ -168,6 +168,10 @@ def install(target, dry_run=False, *, no_adr=False):
     return len(files)
 
 
+def display(value):
+    return str(value).encode('utf-8', 'backslashreplace').decode('utf-8', 'replace')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target', type=Path)
@@ -176,13 +180,13 @@ def main():
     args = parser.parse_args()
     try:
         count = install(args.target, args.dry_run, no_adr=args.no_adr)
-    except (OSError, ValueError, RuntimeError) as exc:
-        print('BLOCKED:', exc, file=sys.stderr)
+        print('Checked' if args.dry_run else 'Copied', count, 'files.', display(args.target))
+        if not args.dry_run:
+            print('See AGENTS.md for instructions and .agents/PROJECT.md for the project profile.')
+            print('For setup and verification, see INSTALL.md in the original distribution. It stays there.')
+    except (OSError, ValueError, RuntimeError, UnicodeError) as exc:
+        print('BLOCKED:', display(exc), file=sys.stderr)
         return 2
-    print('Checked' if args.dry_run else 'Copied', count, 'files.', args.target)
-    if not args.dry_run:
-        print('See AGENTS.md for instructions and .agents/PROJECT.md for the project profile.')
-        print('For setup and verification, see INSTALL.md in the original distribution. It stays there.')
     return 0
 
 

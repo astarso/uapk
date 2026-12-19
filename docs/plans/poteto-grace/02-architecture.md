@@ -136,10 +136,10 @@ mutant, then runs the check command.
   "sha": "<commit>",
   "hashes": {"code_sha256": "...", "policy_sha256": "...", "runner_sha256": "...",
              "bench_sha256": "...", "clean_sha256": null, "mutants": {"m1": "..."}},
-  "observation": {"clean": {"status": "PASS", "exit_code": 0, "log": "clean.log", "log_sha256": "..."},
+  "observation": {"clean": {"status": "PASS", "exit_code": 0, "reason": null, "log": "clean.log", "log_sha256": "..."},
                   "results": [{"id": "m1", "class": "boundary",
-                               "status": "KILLED|SURVIVED|INVALID", "exit_code": 0,
-                               "reason": null, "log": "m1.log", "log_sha256": "..."}],
+                               "status": "KILLED", "exit_code": 1,
+                               "reason": null, "log": "mutant-m1.log", "log_sha256": "..."}],
                   "counts": {"killed": 1, "survived": 0, "invalid": 0},
                   "kill_rate": 1.0},
   "defeater": {"kind": "measurement_replay_differs", "check": "unit",
@@ -156,9 +156,11 @@ mutant, then runs the check command.
   in `verify.py`), `SURVIVED` when it exits zero, `INVALID` when the check
   cannot start/complete normally (missing command, blocked setup). Any
   `INVALID` mutant makes the measurement `BLOCKED`.
-- `kill_rate = killed / total_mutants`. Valid measurement with
-  `kill_rate >= min_kill_rate` is `PASS`; below threshold is `FAIL` with
-  `LOW_KILL_RATE`.
+- `kill_rate = killed / total_mutants` for completed runs. For an interrupted
+  `BLOCKED` observation with partial results, `kill_rate` is informational
+  `killed / executed_results` (or null when none executed); it never grants
+  acceptance. Valid measurement with `kill_rate >= min_kill_rate` is `PASS`;
+  below threshold is `FAIL` with `LOW_KILL_RATE`.
 
 ### Run evidence artifact
 
@@ -226,11 +228,13 @@ recorded outcome that `replay` must reproduce. Supplied evidence with missing
 }
 ```
 
-The report must be `PASS`; when `decision` is `accepted`, every manual
-requirement from the report must be marked `accepted`. Reviewer notes are the
-only free text. `run` never writes `accepted`, never changes
-`integration_authorized: false`, and rejects any `acceptance`/`accepted` keys
-in agent-controlled inputs (plan/evidence) with `SELF_ACCEPTANCE_FORBIDDEN`.
+The report must be a complete `full`-profile `PASS` report; when `decision` is
+`accepted`, every manual requirement from the report must be marked
+`accepted`. Reviewer identity and manual notes are the only free-text fields;
+all comparison and report-check fields are validated. `run` never writes
+`accepted`, never changes `integration_authorized: false`, and rejects any
+`acceptance`/`accepted` keys in agent-controlled inputs (plan/evidence) with
+`SELF_ACCEPTANCE_FORBIDDEN`.
 Local identity is procedural, not cryptographic, and this limitation is
 documented.
 
@@ -246,8 +250,9 @@ documented.
   ancestor commit without a checkout. Commit SHAs accept 40 or 64 hex digits.
 - `playbook_sha256`: SHA-256 of the playbook JSON file.
 - `bench_sha256`, `clean_sha256`, and mutant hashes cover the trusted bench
-  files; evidence paths are validated as literal regular files under the
-  policy directory.
+  files; bench, clean, and mutant paths are validated as literal regular files
+  under the policy directory, while `--evidence` artifacts are regular JSON
+  files that may lie outside it.
 
 ## Flow
 
@@ -264,9 +269,10 @@ documented.
    blocking findings.
 5. Scope gate: compute the real `git diff --name-only -z --no-renames
    --ignore-submodules=none base target`; every changed path must fall under
-   the selected task's `writes` (exact path or directory prefix, existing
-   `overlaps`). Violations yield `SCOPE_VIOLATION`. Existing protected-change
-   and clean-worktree checks remain in force.
+   the selected task's `writes` (exact match or a parent directory prefix of
+   the changed path, directional containment). Violations yield
+   `SCOPE_VIOLATION`. Existing protected-change and clean-worktree checks
+   remain in force.
 6. Execute the selected checks in the clean target tree exactly as today,
    recording logs, exit codes, durations, and hashes; build fresh run evidence
    records with machine observation, structural defeater, and hashes.
@@ -280,9 +286,11 @@ documented.
    `same_check`). Missing rules yield `PLAYBOOK_EVIDENCE_MISSING`.
 8. Drift gate over supplied artifacts:
    - `STALE_EVIDENCE`: hashes do not match current target/policy/runner/
-     playbook (except valid ancestor evidence handled in step 7; other commits
-     are stale). Measurement artifacts must match current code/policy/runner/
-     bench/mutant hashes.
+     playbook. The ancestor exemption applies only in `full` when the selected
+     playbook declares ancestor-subject rules; otherwise an older-commit
+     artifact is stale. Measurement artifacts must match current code tree/
+     policy/runner/bench/clean/mutant hashes (their `sha` records the
+     generation commit).
    - `UNPROVED_REQUIREMENT`: a machine requirement has no fresh PASS record in
      full profile.
    - `ORPHANED_EVIDENCE`: record references a requirement, check, or
@@ -298,9 +306,9 @@ documented.
 10. Write `report.json`, logs, and `evidence.json`; recompute evidence and
     report integrity as today. `fast` runs the same scope/schema/drift checks
     that apply, but skips full-profile coverage, playbook required-evidence
-    rules, and measurements for checks not in the fast tier; its status remains
-    partial (`NOT_RUN` visible), it never grants acceptance, and `review`
-    rejects non-`full` reports.
+    rules, and measurements entirely; its status remains partial (`NOT_RUN`
+    visible), it never grants acceptance, and `review` rejects non-`full`
+    reports.
 11. Status/exit codes stay `PASS=0`, `FAIL=1`, `BLOCKED=2`: an executed check
     failure keeps `FAIL` (findings are still recorded and `reason` carries the
     first gate finding code when present); gate-only findings or a check

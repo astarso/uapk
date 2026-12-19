@@ -210,6 +210,44 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'REVIEW_INVALID'):
             verify.review(minimal_path, decision_path, self.folder / 'review-minimal', root=self.root)
 
+    def test_review_rejects_invalid_roots_and_impossible_check_fields(self):
+        report_path, report = self.make_report()
+        decision = self.decision_for(report_path, report)
+        decision_path = self.supply('root-invalid-decision.json', decision)
+        missing = self.folder / 'missing-root'
+        with self.assertRaisesRegex(ValueError, 'Git repository root|existing directory'):
+            verify.review(report_path, decision_path, self.folder / 'r-missing', root=missing)
+        plain = self.folder / 'plain-root'
+        plain.mkdir()
+        with self.assertRaisesRegex(ValueError, 'Git repository root'):
+            verify.review(report_path, decision_path, self.folder / 'r-plain', root=plain)
+        file_root = self.folder / 'file-root'
+        file_root.write_text('x')
+        with self.assertRaisesRegex(ValueError, 'existing directory'):
+            verify.review(report_path, decision_path, self.folder / 'r-file', root=file_root)
+        variants = {
+            'evidence_integrity': lambda c: c.update(evidence_integrity='PASS'),
+            'bad_cwd': lambda c: c.update(cwd='../outside'),
+            'dup_requirements': lambda c: c['requirements'].append(c['requirements'][0]),
+            'device_id': lambda c: (c.update(id='con'), c.update(log='con.log')),
+            'case_duplicate': None,
+        }
+        for name, mutate in variants.items():
+            with self.subTest(name=name):
+                tampered = copy.deepcopy(report)
+                if name == 'case_duplicate':
+                    second = copy.deepcopy(tampered['checks'][0])
+                    second['id'] = tampered['checks'][0]['id'].upper()
+                    second['log'] = second['id'] + '.log'
+                    tampered['checks'].append(second)
+                else:
+                    mutate(tampered['checks'][0])
+                tampered_path = self.supply(f'checks-{name}.json', tampered)
+                decision = self.decision_for(tampered_path, tampered)
+                decision_path = self.supply(f'checks-{name}-decision.json', decision)
+                with self.assertRaisesRegex(ValueError, 'REVIEW_INVALID'):
+                    verify.review(tampered_path, decision_path, self.folder / f'r-{name}', root=self.root)
+
     def test_review_output_inside_repo_or_symlink_parent_rejected(self):
         report_path, report = self.make_report()
         decision_path = self.supply('decision.json', self.decision_for(report_path, report))

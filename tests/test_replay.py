@@ -301,6 +301,45 @@ class ReplayTests(unittest.TestCase):
                 self.assertEqual(report['reason'], 'EVIDENCE_INVALID')
                 self.assertTrue((self.folder / f'replay-excluded-{name}' / 'report.json').is_file())
 
+    def test_replay_rejects_tampered_base_commit(self):
+        evidence_path = self.make_evidence()
+        document = json.loads(evidence_path.read_text())
+        document['base'] = '0' * 40
+        for record in document['records']:
+            record['hashes']['base'] = '0' * 40
+        path = self.supplied('tampered-base.json', document)
+        report = self.replay(path, 'replay-tampered-base')
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['reason'], 'EVIDENCE_INVALID')
+        self.assertIn('base', json.dumps(report['findings']))
+
+    def test_replay_deep_json_writes_blocked_report(self):
+        deep = self.folder / 'deep.json'
+        deep.write_text('[' * 2500 + ']' * 2500)
+        report = self.replay(deep, 'replay-deep')
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['reason'], 'EVIDENCE_INVALID')
+        self.assertTrue((self.folder / 'replay-deep' / 'report.json').is_file())
+
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX /proc/self/fd')
+    def test_replay_future_log_collision_writes_report(self):
+        flag = self.folder / 'collision-flag.txt'
+        flag.write_text('0')
+        code = (
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            f"if Path({str(flag)!r}).read_text() == '1':\n"
+            "    target = Path(os.path.realpath('/proc/self/fd/1'))\n"
+            "    (target.parent / 'replay-integration.log').write_text('reserved')\n"
+            "print('ok', os.getpid())\n")
+        self.p['checks'][0]['argv'] = [sys.executable, '-c', code]
+        evidence_path = self.make_evidence('collision-evidence')
+        flag.write_text('1')
+        report = self.replay(evidence_path, 'replay-collision')
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertTrue((self.folder / 'replay-collision' / 'report.json').is_file())
+        self.assertIn(report['reason'], {'EVIDENCE_INTEGRITY_FAILURE', 'REPLAY_MISMATCH'})
+
     def test_replay_rejects_duplicate_json_keys_and_output_symlink(self):
         evidence = self.make_evidence()
         duplicate = self.folder / 'duplicate.json'

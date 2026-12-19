@@ -10,6 +10,6 @@
 |---|---|---|---|---|
 | | | | | |
 
-Review outcome [PASS, FAIL, BLOCKED].
+Automated report outcome [PASS, FAIL, BLOCKED]; policy v2 reviewer decision [accepted, rejected] recorded separately with `verify.py review` (see [playbooks and evidence](../guides/playbooks.md)).
 
 Blocking findings and conditions for another review

@@ -62,18 +62,19 @@ def load_bench(policy_path, measure_config):
     require(isinstance(data['mutants'], list) and data['mutants'], 'Bench mutants must be a nonempty list')
     require(len(data['mutants']) <= 1024, 'Bench exceeds 1024 mutants')
     mutants = []
-    seen = set()
+    seen_lower = set()
     for item in data['mutants']:
         keys(item, 'id class file', 'Bench mutant')
         mid = item['id']
-        require(identifier(mid) and mid not in seen, 'Invalid or duplicate bench mutant ID')
+        require(identifier(mid) and mid.lower() not in seen_lower,
+                'Invalid or duplicate bench mutant ID')
         require(mid.lower() not in ('acceptance', 'accepted'),
                 f'{mid}: bench mutant ID is reserved (acceptance/accepted)')
         require(identifier(item['class']), f'{mid}: invalid mutant class')
         require(literal_path(item['file']), f'{mid}: invalid mutant file path')
         path = _trusted_file(bench_path.parent / item['file'], policy_dir)
         mutants.append(Mutant(mid, item['class'], path, digest_file(path)))
-        seen.add(mid)
+        seen_lower.add(mid.lower())
     return Bench(data['target'], clean_file, clean_hash, tuple(mutants), bench_hash)
 
 
@@ -114,11 +115,18 @@ def staged_copy(root, output=None, *, target=None, source=None):
             require(destination.parent.resolve().is_relative_to(staged),
                     'Bench target escapes the staged copy')
             destination.parent.mkdir(parents=True, exist_ok=True)
+            original_mode = None
             if destination.is_symlink() or destination.exists():
                 if destination.is_dir() and not destination.is_symlink():
                     raise ValueError(f'Bench target is a directory: {target}')
+                if destination.is_file() and not destination.is_symlink():
+                    original_mode = destination.lstat().st_mode
                 destination.unlink()
-            shutil.copyfile(source, destination)
+            if original_mode is not None:
+                shutil.copyfile(source, destination)
+                os.chmod(destination, stat.S_IMODE(original_mode))
+            else:
+                shutil.copy2(source, destination)
         yield staged
 
 
@@ -213,15 +221,16 @@ def measure_check(root, policy_path, policy, check_id, output, runner_sha256):
     for result, log_stat in executed:
         log = output / result['log']
         try:
-            intact = (not log.is_symlink() and os.path.samestat(log_stat, log.lstat()) and
+            intact = (log_stat is not None and not log.is_symlink() and
+                      os.path.samestat(log_stat, log.lstat()) and
                       digest_file(log) == result['log_sha256'])
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             intact = False
         if not intact:
             status, reason = 'BLOCKED', 'EVIDENCE_INTEGRITY_FAILURE'
             break
     final_problem = input_problem()
-    if final_problem is not None and status == 'PASS':
+    if final_problem is not None:
         status, reason = 'BLOCKED', final_problem
     check_output_dir(output, directory)
     artifact = {

@@ -1,60 +1,37 @@
 # Independent acceptance record
 
 - Feature: `poteto-grace` (playbooks, evidence gates, measure, replay, review)
-- Accepted code revision: `fed772a1f6dd0798754edce57da9bd773404d3ad` (`Document reserved bench mutant IDs and clarify error message`)
-- Branch: `feat/poteto-grace`; initial `main` baseline: `7393927`
-- Acceptance date: 2026-12-19
-- Status: **ACCEPTED — no open blockers, majors, minors, or nits**
+- Prior accepted code revision: `fed772a` (revoked by fresh audit round 2)
+- Branch: `fix/audit-round2` (based on main `cb9393e`)
+- Status: **RE-AUDIT IN PROGRESS — prior acceptance revoked**
 
-## Reviewers
+## Acceptance history
 
-Three separate reviewer sessions with no implementer context performed the
-independent review over multiple rounds. All findings from the first round
-were fixed and re-verified on the final code revision.
+The first implementation round was reviewed and accepted by three independent
+reviewer sessions on `fed772a`; that acceptance was recorded here and later in
+the handoff. A fresh independent audit of `cb9393e` was then requested with
+three new reviewer sessions that were instructed not to trust previous
+acceptance records. All three fresh auditors returned REJECT and found real
+defects, so the prior acceptance is revoked until the current revision passes
+independent review.
 
-| Reviewer role | Independence session | Final verdict |
-|---|---|---|
-| Requirements and plan conformance | `ses_d746d7f20ffeJv4irNzdT0hR8Z` | ACCEPT on `fed772a` |
-| Adversarial code and security audit | `ses_d746d7f1effek0cQw8VVgTxcrD` | ACCEPT on `fed772a` |
-| Documentation, install, and CLI | `ses_d746d7f17ffeK8YGTe2o2eM5zB` | ACCEPT on code `fed772a` and corrected handoff `a658ace` |
+Fresh audit round 2 findings being remediated:
 
-The final handoff wording correction `a658ace` was confirmed with no
-remaining issues. The code revision accepted is `fed772a`; the acceptance
-record and handoff wording are documentation-only commits on top of it.
+- stale evidence from an older commit inside `[base,target)` passed for
+  playbooks without ancestor rules and for `fast`;
+- scope matching allowed a changed parent path when a write was beneath it;
+- tracked in-repository measurement artifacts were always stale despite the
+  `excluded_paths` contract;
+- malformed/deep JSON, log collisions, replay base validation, timeout race,
+  mode preservation, Unicode/non-UTF-8 exclusion paths, review root/report
+  check validation, Git object-store environment overrides, and installer
+  non-UTF-8 output had defects;
+- documentation, acceptance/handoff/ADR consistency, and test coverage gaps.
 
-## Findings resolved before acceptance
+## Current state
 
-- First review round: all three reviewers returned REJECT. Findings fixed in
-  `a2d1ac5`, `c086ecb`, `586c17a`, `7693991`, and `fed772a` covered:
-  evidence/measurement schema consistency and policy-check binding; malformed
-  JSON, unhashable values, and huge-integer overflow handling; SHA-256 Git
-  repository support; bench clean-fixture hashes and mid-run integrity
-  rechecks for worktree, policy, runner, playbook, bench, clean, mutant, and
-  supplied evidence files; schema-validated tracked `excluded_paths` without
-  symlink blobs, kind-only JSON, overlong paths, or acceptance keys; strict
-  full-report and report-check validation in `review`; review output and API
-  `root` guards; symlinked temp/parent path handling; gitlink submodule
-  staging; mode/type coverage in `code_sha256`; reserved mutant IDs; and
-  documentation, examples, README parity, installer, and manifest accuracy.
-- No unresolved findings remain at any severity. The only known limitations
-  are the documented design boundaries: artifacts are structurally hashed but
-  not cryptographically signed, reviewer identity is procedural, and
-  `measure`/`run`/`replay` execute untrusted project commands under the
-  caller's environment.
-
-## Verification on accepted code revision `fed772a`
-
-- `python3 -B -m unittest` -> 203 tests ran, OK (31.695 s).
-- `python3 -B .agents/tools/adr.py check` -> structure OK; repository ADR-0001
-  is recorded as accepted and verified against this revision.
-- `sha256sum -c SHA256SUMS.txt --quiet` -> OK.
-- `python3 -B .agents/tools/verify.py validate` on the repository's draft
-  policy -> exit 2 with `Valid structure. State: draft` (expected for draft;
-  no application checks are configured in the KIT repository itself).
-- Installer preview/install tests, manifest coverage, internal Markdown links,
-  README English/Russian parity, and all 203 tests pass.
-
-No formal `verify.py review` JSON artifact was generated for this repository
-because its own verification policy remains in `draft`; this acceptance record
-and the reviewer verdicts above are the independent acceptance evidence.
-Local merge to `main` was authorized by the owner after acceptance.
+Remediation for all audit round 2 findings has been applied on branch
+`fix/audit-round2`. The current revision is awaiting fresh independent
+confirmation. No acceptance is claimed here until all three reviewers confirm
+the final code revision with zero remaining findings; the accepted revision,
+verdicts, and verification results will replace this section after that review.

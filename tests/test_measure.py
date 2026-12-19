@@ -125,7 +125,7 @@ class MeasureTests(unittest.TestCase):
         self.base = verify.head(self.root)
         self.plan['base'] = self.base
         self.plan['tasks'][0]['writes'].append('tool.py')
-        (self.bench / 'mutants' / 'm1_tool.py').write_text('#!/usr/bin/env python3\n')
+        (self.bench / 'mutants' / 'm1_tool.py').write_text('#!/nonexistent/uapk-interpreter\n')
         (self.bench / 'unit.json').write_text(json.dumps({
             'version': 1, 'target': 'tool.py',
             'mutants': [{'id': 'm1', 'class': 'mode', 'file': 'mutants/m1_tool.py'}]}))
@@ -237,7 +237,7 @@ class MeasureTests(unittest.TestCase):
         self.base = verify.head(self.root)
         self.plan['base'] = self.base
         self.plan['tasks'][0]['writes'].append('tool.py')
-        (self.bench / 'mutants' / 'm1_tool.py').write_text('#!/usr/bin/env python3\n')
+        (self.bench / 'mutants' / 'm1_tool.py').write_text('#!/nonexistent/uapk-interpreter\n')
         (self.bench / 'unit.json').write_text(json.dumps({
             'version': 1, 'target': 'tool.py',
             'mutants': [{'id': 'm1', 'class': 'mode', 'file': 'mutants/m1_tool.py'}]}))
@@ -431,6 +431,65 @@ class MeasureTests(unittest.TestCase):
         r = self.full(name='full-bench-tamper')
         self.assertEqual(r['status'], 'BLOCKED')
         self.assertEqual(r['reason'], 'VERIFICATION_INPUT_CHANGED')
+
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX executable bits')
+    def test_measure_preserves_target_mode_for_fixtures(self):
+        tool = self.root / 'tool.py'
+        tool.write_text('#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n')
+        tool.chmod(tool.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        self.commit()
+        self.base = verify.head(self.root)
+        self.plan['base'] = self.base
+        self.plan['tasks'][0]['writes'].append('tool.py')
+        clean_fixture = self.bench / 'clean_tool.py'
+        clean_fixture.write_text('#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n')
+        mutant_fixture = self.bench / 'mutants' / 'm1_tool.py'
+        mutant_fixture.write_text('#!/usr/bin/env python3\nimport sys\nsys.exit(1)\n')
+        (self.bench / 'unit.json').write_text(json.dumps({
+            'version': 1, 'target': 'tool.py', 'clean': 'clean_tool.py',
+            'mutants': [{'id': 'm1', 'class': 'logic', 'file': 'mutants/m1_tool.py'}]}))
+        self.p = policy(['./tool.py'], min_rate=0.5)
+        artifact = self.measure(name='measure-mode-preserved')
+        self.assertEqual(artifact['status'], 'PASS')
+        self.assertEqual(artifact['observation']['clean']['status'], 'PASS')
+        self.assertEqual(artifact['observation']['results'][0]['status'], 'KILLED')
+
+    def test_bench_rejects_case_insensitive_duplicate_mutant_ids(self):
+        (self.bench / 'unit.json').write_text(json.dumps({
+            'version': 1, 'target': 'src/value.py',
+            'mutants': [{'id': 'm1', 'class': 'a', 'file': 'mutants/m1.py'},
+                        {'id': 'M1', 'class': 'b', 'file': 'mutants/m2.py'}]}))
+        with self.assertRaises(ValueError):
+            measure.load_bench(self.path, {'bench': 'bench/unit.json', 'min_kill_rate': 0.75})
+
+    def test_tracked_measurement_artifact_in_repo_passes(self):
+        artifact = self.measure()
+        self.assertEqual(artifact['status'], 'PASS')
+        destination = self.root / 'measurement-artifact.json'
+        shutil.copyfile(self.folder / 'measure' / 'measurement.json', destination)
+        self.commit()
+        self.plan['tasks'][0]['writes'].append('measurement-artifact.json')
+        r = self.full(name='full-tracked-measure', evidence_paths=[destination])
+        self.assertEqual(r['status'], 'PASS')
+        self.assertEqual(r['findings'], [])
+        document = json.loads((self.folder / 'full-tracked-measure' / 'evidence.json').read_text())
+        self.assertEqual(document['excluded_paths'], ['measurement-artifact.json'])
+
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX /proc/self/fd')
+    def test_measure_future_log_collision_writes_blocked_artifact(self):
+        code = (
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "log = Path(os.path.realpath('/proc/self/fd/1'))\n"
+            "target = Path('src/value.py').read_text()\n"
+            "log.parent.joinpath('mutant-m2.log').write_text('reserved')\n"
+            "sys.exit(0 if target == 'good' else 1)\n")
+        self.p['checks'][0]['argv'] = [sys.executable, '-c', code]
+        self.write_policy()
+        out = self.folder / 'measure-collision'
+        artifact = verify.run_measure(self.root, self.path, 'unit', out)
+        self.assertEqual(artifact['status'], 'BLOCKED')
+        self.assertTrue((out / 'measurement.json').is_file())
 
     def test_measure_works_with_symlinked_tempdir(self):
         real = self.folder / 'tmp-real'
