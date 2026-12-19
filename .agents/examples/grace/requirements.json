@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "requirements": [
+    {
+      "id": "R-EX-01",
+      "title": "Checkout total",
+      "statement": "The checkout total includes tax and is reported with its currency.",
+      "priority": "must",
+      "source": {
+        "kind": "prototype",
+        "path": "prototypes/checkout.md",
+        "anchor": "#checkout-total"
+      }
+    }
+  ]
+}

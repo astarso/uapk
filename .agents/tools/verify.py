@@ -229,6 +229,9 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     ancestor_records = []
     measurement_inputs = []
     measurement_refs = []
+    grace_modules = {}
+    grace_graph = {}
+    evidence_document = None
     current_hashes = {'sha': target, 'base': base, 'task': task_id, 'code_sha256': code_sha256,
                       'policy_sha256': policy_hash, 'runner_sha256': runner_sha256,
                       'playbook_id': playbook.id, 'playbook_sha256': playbook.sha256}
@@ -334,7 +337,8 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
                 report['reason'] = 'SCOPE_VIOLATION'
             else:
                 if grace is not None:
-                    grace_findings, _, _ = grace_model.check_static(root, policy, grace)
+                    grace_findings, grace_modules, grace_graph = grace_model.check_static(
+                        root, policy, grace)
                     if grace_findings:
                         gate_findings.extend(grace_findings)
                         report['reason'] = grace_findings[0].code
@@ -447,12 +451,23 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         with (output / 'evidence.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
             json.dump(document, f, ensure_ascii=False, indent=2)
             f.write('\n')
+        evidence_document = document
         report['evidence_sha256'] = digest_file(output / 'evidence.json')
     report['finished_at'] = utc()
     check_output_dir(output, directory)
     with (output / 'report.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
         f.write('\n')
+    if grace is not None:
+        trace = grace_model.build_trace(
+            grace, policy, grace_modules, grace_graph, target,
+            report=report, evidence=evidence_document,
+            report_sha256=digest_file(output / 'report.json'),
+            evidence_sha256=report.get('evidence_sha256'))
+        with (output / 'grace-trace.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
+            json.dump(trace, f, ensure_ascii=False, indent=2)
+            f.write('\n')
+        check_output_dir(output, directory)
     return report
 
 

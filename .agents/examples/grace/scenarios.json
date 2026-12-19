@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "S-EX-01",
+      "requirement": "R-EX-01",
+      "check": "e2e_checkout",
+      "contracts": ["C-EX-01"]
+    }
+  ]
+}

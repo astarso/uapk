@@ -11,6 +11,8 @@
 - The installation guide, engineering instructions, templates, examples, and command-line messages now use English. Both README editions remain available.
 - The ADR validator expects English field names and section headings. Use a single hyphen (`-`) for an empty reference.
 - The distribution manifest includes `LICENSE`; it is verified as a distribution file and is not copied into installed projects.
+- Added the optional GRACE model under `.agents/grace/` and `grace.py` CLI for requirement graphs, XML module headers, generated per-directory `AGENTS.md` context, structured JSONL logs with classifiers, semantic contracts, end-to-end scenarios, and `light`/`standard`/`strict` rigor profiles.
+- `verify.py run` validates optional GRACE static and scenario gates, writes `grace-trace.json`, and binds trusted GRACE files into the effective `runner_sha256`; `verify.py replay` and `measure.py` use the same trusted digest and replay revalidates scenario logs and contracts. Base policy v2 behavior is unchanged without the grace directory.
 
 ## V1.1.0
 

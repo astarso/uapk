@@ -1,6 +1,6 @@
 # Project verification
 
-`verify.py` runs commands from [verification.json](../verification.json), records evidence for a specific commit, and gates acceptance on scope, fresh evidence, playbook rules, and optional measurements. You need Python 3.10 or later and Git. Install project dependencies separately. Playbooks, evidence, measure, replay, and review are described in [playbooks and evidence](playbooks.md); the cross-cutting rules are in [engineering principles](../rules/principles.md).
+`verify.py` runs commands from [verification.json](../verification.json), records evidence for a specific commit, and gates acceptance on scope, fresh evidence, playbook rules, and optional measurements. You need Python 3.10 or later and Git. Install project dependencies separately. Playbooks, evidence, measure, replay, and review are described in [playbooks and evidence](playbooks.md); the optional requirement/context/log extension is described in the [GRACE guide](grace.md); the cross-cutting rules are in [engineering principles](../rules/principles.md).
 
 ## Configuration
 
@@ -42,6 +42,8 @@ The following example checks one criterion in a Python project.
 
 Include both `AGENTS.md` and `.agents` in `protected_paths`. Add requirements, acceptance tests, reference data, CI configuration, and build scripts. If the decision registry lives outside `docs/adr`, specify its actual path. Policy version 2 uses trusted playbooks from `playbooks/` next to the policy file (default `.agents/playbooks/`).
 
+An optional `.agents/grace/` directory beside the trusted policy adds requirement graph, module context, structured log, semantic-contract, and scenario gates without changing base policy v2 when absent. Trusted GRACE JSON files are folded into the effective `runner_sha256`; candidate headers, prototypes, and generated context are part of `code_sha256`. See the [GRACE guide](grace.md) for schemas, profiles, and `grace.py` commands.
+
 ### Migrating from version 1
 
 1. Set `"version": 2`.
@@ -64,7 +66,7 @@ python3 .agents/tools/verify.py run --profile full --base "$BASE_SHA" \
 
 `--evidence PATH` is repeatable and accepts run-evidence and measurement artifacts. Use it for the `bug-fix` failing-commit artifact and for fresh measurements of checks with `measure`. Evidence, policy, plan, and decision inputs must be regular UTF-8 JSON files, at most 4 MiB each, and the input file itself must not be a symbolic link.
 
-`validate` checks the file structure, every playbook in the policy directory, and every configured measure bench, and returns `2` for a draft and `0` for a valid `configured` policy. The owner retains authority to approve requirements.
+`validate` checks the file structure, every playbook in the policy directory, every configured measure bench, and optional GRACE model links, and returns `2` for a draft and `0` for a valid `configured` policy. The owner retains authority to approve requirements.
 
 | Exit code from `run` | Result | What to inspect |
 |---|---|---|
@@ -84,6 +86,7 @@ Gate findings are reported as structured `findings` entries (`code`, `message`, 
 - **Drift.** Supplied evidence or measurements whose hashes do not match the current subject (or a valid ancestor chain for playbook rules) yield `STALE_EVIDENCE`. Unknown or unlinked requirement/check references and measurements for checks without a measure configuration yield `ORPHANED_EVIDENCE`. In `full`, every machine requirement needs fresh `PASS` evidence or `UNPROVED_REQUIREMENT` is raised.
 - **Self-acceptance.** Any `acceptance` or `accepted` key in policy, plan, or supplied evidence yields `SELF_ACCEPTANCE_FORBIDDEN`. Policy and plan violations are written as a blocked `report.json` when `--out` is provided. `run` never writes `accepted` and always reports `integration_authorized: false`.
 - **Measure (`full`).** Every check with `measure` needs a fresh measurement artifact. Missing -> `MEASUREMENT_MISSING`; stale (including changed code, policy, runner, bench, clean fixture, or mutants) -> `STALE_EVIDENCE`; blocked measurement (clean failed, invalid mutant, integrity or input changes) -> `INVALID_MEASUREMENT`; valid but below threshold -> `LOW_KILL_RATE`; orphaned check -> `ORPHANED_EVIDENCE`. Measurement `status`, `exit_code`, counts, and `kill_rate` must be internally consistent.
+- **GRACE extension (optional).** When `.agents/grace/` exists beside the trusted policy, static gates check config/registry/header/prototype/context/profile coverage and scenario-bound checks validate JSONL logs and semantic contracts after execution. Findings use `GRACE_*` codes and are listed in the [GRACE guide](grace.md); trusted model changes stale evidence through `runner_sha256`.
 
 `fast` runs the schema, scope, and drift checks that apply but deliberately remains partial: it does not require full-profile coverage, playbook evidence rules, or measurements, and it never grants acceptance.
 
@@ -91,7 +94,7 @@ Trusted inputs are rechecked while `run` executes: policy, runner modules, the s
 
 ## Evidence, measure, replay, and review
 
-`--out` receives `report.json`, logs, and (when checks were collected) `evidence.json`. `evidence.json` contains one record per `(requirement, check)` with machine `observation`, structural `defeater`, and code/policy/runner/playbook hashes, plus `excluded_paths` used to compute `code_sha256`. `code_sha256` is SHA-256 over `git ls-tree -r -z --full-tree <commit>` entries (`path\0mode\0type\0object-id\n`), excluding literal tracked supplied evidence/measurement artifact paths inside the repository recorded in `excluded_paths`; `replay` applies the same exclusions after validating those paths against the subject tree. `runner_sha256` covers the runtime tool modules. The report includes commit and base SHAs (40- or 64-character Git object IDs), code/policy/runner hashes, `excluded_paths`, playbook binding, checks, findings, durations, log hashes, and `evidence_sha256`. Evidence, measurement, and report schemas are coupled to policy version 2; artifacts produced by earlier unreleased revisions must be regenerated after schema additions such as `excluded_paths` and `clean_sha256`.
+`--out` receives `report.json`, logs, and (when checks were collected) `evidence.json`; when GRACE is configured it also receives `grace-trace.json` linking requirements, modules, checks, scenarios, contracts, evidence/log hashes, and report/evidence digests. `evidence.json` contains one record per `(requirement, check)` with machine `observation`, structural `defeater`, and code/policy/runner/playbook hashes, plus `excluded_paths` used to compute `code_sha256`. `code_sha256` is SHA-256 over `git ls-tree -r -z --full-tree <commit>` entries (`path\0mode\0type\0object-id\n`), excluding literal tracked supplied evidence/measurement artifact paths inside the repository recorded in `excluded_paths`; `replay` applies the same exclusions after validating those paths against the subject tree. `runner_sha256` covers the runtime tool modules. The report includes commit and base SHAs (40- or 64-character Git object IDs), code/policy/runner hashes, `excluded_paths`, playbook binding, checks, findings, durations, log hashes, and `evidence_sha256`. Evidence, measurement, and report schemas are coupled to policy version 2; artifacts produced by earlier unreleased revisions must be regenerated after schema additions such as `excluded_paths` and `clean_sha256`.
 
 ### Measure bench format
 
@@ -127,7 +130,7 @@ Replay recorded evidence against a clean checkout of the same commit:
 python3 .agents/tools/verify.py replay --evidence ../checks-full-01/evidence.json --out ../replay-01
 ```
 
-Replay checks subject hashes (applying the evidence artifact's validated `excluded_paths`), validates that the artifact `base` is an existing commit and an ancestor of the target (`EVIDENCE_INVALID` otherwise), rejects non-object or malformed evidence and acceptance keys, re-runs each recorded check, compares recorded status and exit code (not log bytes), rechecks policy/runner/playbook integrity, and writes `report.json` with `expected`, `actual`, `match`, and log hashes. Exit 0 means all records match; 2 means stale, invalid, or `REPLAY_MISMATCH`. Replay never edits the original evidence.
+Replay checks subject hashes (applying the evidence artifact's validated `excluded_paths`), validates that the artifact `base` is an existing commit and an ancestor of the target (`EVIDENCE_INVALID` otherwise), rejects non-object or malformed evidence and acceptance keys, re-runs each recorded check, compares recorded status and exit code (not log bytes), rechecks policy/runner/playbook and effective GRACE integrity, revalidates static GRACE gates and scenario logs/contracts when configured, and writes `report.json` with `expected`, `actual`, `match`, and log hashes. Exit 0 means all records match; 2 means stale, invalid, or `REPLAY_MISMATCH`. Replay never edits the original evidence.
 
 A separate reviewer records acceptance with a decision file bound to a `full`-profile `PASS` report. Review validates the complete report schema: version 2, profile `full`, no findings or protected changes, nonempty checks all `PASS` with integer exit code 0, full check fields with valid `cwd`, unique `requirements`, unique case-insensitive IDs without device names, `<id>.log` name, valid 64-hex log hash format, per-check `reason: null`, valid evidence hash, `integration_authorized: false`, and report `reason: null`; malformed or incomplete reports are rejected as `REVIEW_INVALID`, while `fast`/non-`PASS` reports are rejected as `REPORT_NOT_PASS`. Review output must be a new directory outside the repository root. `--root` must be an existing Git repository root: it is required for the Python API, defaults in the CLI to the repository containing `verify.py` (not necessarily the candidate repository), and must be passed explicitly as `--root "$CANDIDATE"` when a trusted KIT checkout reviews another repository.
 

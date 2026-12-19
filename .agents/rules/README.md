@@ -14,6 +14,7 @@ Read the sections relevant to the task. Follow instructions in affected director
 | Record or revise a decision | [ADR guide](../guides/adr.md) |
 | Define acceptance criteria | [Quality](quality.md) |
 | Configure or run `verify.py` | [Commands and reports](../guides/verification.md) |
+| Map requirements, module context, logs, or semantic contracts | [GRACE model](../guides/grace.md) |
 | Automate checks | [Choosing controls](../guides/harness.md) |
 | Handle data, access, or external systems | [Security](security.md) |
 | Update documentation | [Documents and reports](documentation.md) |

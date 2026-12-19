@@ -13,7 +13,7 @@ DISTRIBUTION = {
     'LICENSE', 'docs/agent-evaluation.md',
     'tests/__init__.py', 'tests/test_install.py', 'tests/test_adr.py',
     'tests/test_verify.py', 'tests/test_workplan.py', 'tests/test_playbooks.py', 'tests/test_measure.py',
-    'tests/test_replay.py', 'tests/test_review.py', 'tests/test_docs.py',
+    'tests/test_replay.py', 'tests/test_review.py', 'tests/test_docs.py', 'tests/test_grace.py',
 }
 ADR = Path('docs/adr/README.md')
 
@@ -94,6 +94,7 @@ def payload():
                  '.agents/tools/evidence.py', '.agents/tools/measure.py', '.agents/tools/replay.py',
                  '.agents/tools/grace.py', '.agents/tools/grace_model.py',
                  '.agents/tools/grace_context.py', '.agents/tools/grace_logs.py',
+                 '.agents/guides/grace.md',
                  '.agents/playbooks/bug-fix.json', '.agents/playbooks/feature.json',
                  '.agents/playbooks/refactoring.json'):
         if Path(name) not in files:

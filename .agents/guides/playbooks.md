@@ -129,7 +129,7 @@ The command stages tracked files in a temporary copy for the clean run and each 
 python3 .agents/tools/verify.py replay --evidence ../final-evidence/evidence.json --out ../replay-01
 ```
 
-Mismatches, stale subject hashes, a `base` that is not an existing ancestor commit of the target, non-object or malformed evidence, missing fields, contradictory observations, and acceptance keys block with exit code 2 and a report; replay also rechecks policy, runner, and playbook integrity and applies the artifact's validated `excluded_paths` when recomputing `code_sha256`.
+Mismatches, stale subject hashes, a `base` that is not an existing ancestor commit of the target, non-object or malformed evidence, missing fields, contradictory observations, and acceptance keys block with exit code 2 and a report; replay also rechecks policy, runner, playbook, and effective GRACE integrity, applies the artifact's validated `excluded_paths` when recomputing `code_sha256`, and revalidates scenario logs/contracts when the optional [GRACE model](grace.md) is configured.
 
 Only a separate reviewer records acceptance. `run` never writes `accepted` and keeps `integration_authorized: false`. Review accepts only a complete `full`-profile `PASS` report (version 2, no findings or protected changes, all checks PASS with integer exit 0 and per-check `reason: null`, full check fields, valid `evidence_sha256`, report `reason: null`); malformed reports fail `REVIEW_INVALID` and `fast`/partial reports fail `REPORT_NOT_PASS`. The reviewer creates a decision JSON bound to the report:
 

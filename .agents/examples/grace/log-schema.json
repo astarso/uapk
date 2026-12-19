@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "levels": ["debug", "info", "warn", "error"],
+  "events": {
+    "checkout.started": {
+      "classifiers": {
+        "domain": "billing",
+        "aggregate": "checkout",
+        "action": "started",
+        "outcome": "success"
+      },
+      "required_data": ["cart"]
+    },
+    "checkout.computed": {
+      "classifiers": {
+        "domain": "billing",
+        "aggregate": "checkout",
+        "action": "computed",
+        "outcome": "success"
+      },
+      "required_data": ["total", "currency"]
+    },
+    "checkout.failed": {
+      "classifiers": {
+        "domain": "billing",
+        "aggregate": "checkout",
+        "action": "failed",
+        "outcome": "failure"
+      },
+      "required_data": ["reason"]
+    }
+  }
+}

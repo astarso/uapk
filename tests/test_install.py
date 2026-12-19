@@ -28,7 +28,8 @@ class InstallationTests(unittest.TestCase):
                           'evidence.py', 'measure.py', 'replay.py', 'grace.py',
                           'grace_model.py', 'grace_context.py', 'grace_logs.py'})
         for tool, args, code in [('adr', ['check'], 0), ('verify', ['validate'], 2),
-                                 ('workplan', ['.agents/examples/workplan.example.json'], 0)]:
+                                 ('workplan', ['.agents/examples/workplan.example.json'], 0),
+                                 ('grace', ['check'], 2)]:
             run = subprocess.run([sys.executable, '-B', f'.agents/tools/{tool}.py', *args],
                                  cwd=self.root, capture_output=True)
             self.assertEqual(run.returncode, code, run.stderr)
@@ -40,7 +41,8 @@ class InstallationTests(unittest.TestCase):
         expected = (
             '.agents/playbooks/bug-fix.json', '.agents/playbooks/feature.json',
             '.agents/playbooks/refactoring.json', '.agents/rules/principles.md',
-            '.agents/guides/playbooks.md', '.agents/tools/kit_common.py',
+            '.agents/guides/playbooks.md', '.agents/guides/grace.md',
+            '.agents/examples/grace/config.json', '.agents/tools/kit_common.py',
             '.agents/tools/playbooks.py', '.agents/tools/evidence.py',
             '.agents/tools/measure.py', '.agents/tools/replay.py',
         )
@@ -86,7 +88,8 @@ class InstallationTests(unittest.TestCase):
         env = {key: value for key, value in os.environ.items()
                if key not in ('PYTHONDONTWRITEBYTECODE', 'PYTHONPYCACHEPREFIX')}
         for tool, args, code in [('adr', ['check'], 0), ('verify', ['validate'], 2),
-                                 ('workplan', ['.agents/examples/workplan.example.json'], 0)]:
+                                 ('workplan', ['.agents/examples/workplan.example.json'], 0),
+                                 ('grace', ['check'], 2)]:
             with self.subTest(tool=tool):
                 run = subprocess.run([sys.executable, f'.agents/tools/{tool}.py', *args],
                                      cwd=self.root, env=env, capture_output=True)
@@ -99,7 +102,7 @@ class InstallationTests(unittest.TestCase):
         dry = subprocess.run([sys.executable, '-B', 'install.py', '--dry-run', str(target)],
                              env=dict(os.environ, PYTHONIOENCODING='ascii'), capture_output=True)
         self.assertEqual(dry.returncode, 0, dry.stderr)
-        self.assertIn(b'Checked 63 files.', dry.stdout)
+        self.assertIn(b'Checked 70 files.', dry.stdout)
         real = subprocess.run([sys.executable, '-B', 'install.py', str(target)],
                               env=dict(os.environ, PYTHONIOENCODING='ascii'), capture_output=True)
         self.assertEqual(real.returncode, 0, real.stderr)
@@ -112,7 +115,7 @@ class InstallationTests(unittest.TestCase):
         run = subprocess.run([sys.executable, '-B', 'install.py', '--dry-run', bad], capture_output=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertNotIn(b'Traceback', run.stderr)
-        self.assertIn(b'Checked 63 files.', run.stdout)
+        self.assertIn(b'Checked 70 files.', run.stdout)
 
     def test_agent_install_protocol_is_distribution_only(self):
         self.assertIn('INSTALL.md', install.DISTRIBUTION)

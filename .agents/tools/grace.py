@@ -7,7 +7,8 @@ import subprocess
 import sys
 sys.dont_write_bytecode = True
 
-from kit_common import load, require, safe_print, validate_repo_root
+from kit_common import SHA, head, load, require, safe_print, validate_repo_root
+import evidence
 import grace_context
 import grace_logs
 import grace_model
@@ -69,6 +70,61 @@ def logs_validate(root, policy_path, log_path):
     return grace_logs.parse_log_file(Path(log_path), model.log_schema)
 
 
+def _inspect(root, policy_path):
+    root = validate_repo_root(root)
+    policy_path = Path(policy_path)
+    policy = _load_policy(policy_path)
+    model = _load_model(policy_path)
+    findings, modules, graph = grace_model.check_static(root, policy, model)
+    if findings:
+        raise ValueError(f'{findings[0].code}: {findings[0].message}')
+    return root, policy, model, modules, graph
+
+
+def graph_document(root, policy_path):
+    _, _, _, _, graph = _inspect(root, policy_path)
+    return graph
+
+
+def trace_document(root, policy_path, report_path=None, evidence_path=None):
+    root, policy, model, modules, graph = _inspect(root, policy_path)
+    target = head(root)
+    require(SHA.fullmatch(target), 'Invalid HEAD')
+    report = evidence_doc = report_hash = evidence_hash = None
+    if report_path is not None:
+        report, report_hash = load(Path(report_path))
+        require(isinstance(report, dict), 'Report must be a JSON object')
+    if evidence_path is not None:
+        evidence_doc, evidence_hash = load(Path(evidence_path))
+        problems = evidence.validate_run_evidence(evidence_doc)
+        if problems:
+            raise ValueError(f'EVIDENCE_INVALID: {problems[0].message}')
+    return grace_model.build_trace(model, policy, modules, graph, target,
+                                   report=report, evidence=evidence_doc,
+                                   report_sha256=report_hash, evidence_sha256=evidence_hash)
+
+
+def _graph_markdown(doc):
+    lines = [f"# GRACE graph ({doc['rigor']})", '', '## Requirements']
+    for rid, requirement in doc['requirements'].items():
+        lines.append(
+            f"- `{rid}` {requirement['title']} -> modules: "
+            f"{', '.join(requirement['modules']) or '-'}; checks: "
+            f"{', '.join(requirement['checks']) or '-'}; scenarios: "
+            f"{', '.join(requirement['scenarios']) or '-'}; contracts: "
+            f"{', '.join(requirement['contracts']) or '-'}")
+    lines.extend(['', '## Modules'])
+    for mid, module in doc['modules'].items():
+        lines.append(f"- `{mid}` (`{module['path']}`): {module['purpose']}")
+    lines.extend(['', '## Scenarios'])
+    for sid, scenario in doc['scenarios'].items():
+        lines.append(f"- `{sid}` -> `{scenario['requirement']}` via `{scenario['check']}`")
+    lines.extend(['', '## Contracts'])
+    for cid, contract in doc['contracts'].items():
+        lines.append(f"- `{cid}` -> `{contract['requirement']}`: {contract['description']}")
+    return '\n'.join(lines)
+
+
 def _print_findings(findings):
     for finding in findings:
         safe_print(finding.code, finding.message, file=sys.stderr)
@@ -86,6 +142,11 @@ def main():
     logs_cmd = sub.add_parser('logs')
     logs_cmd.add_argument('action', choices=('validate', 'summarize'))
     logs_cmd.add_argument('--file', type=Path, required=True)
+    graph_cmd = sub.add_parser('graph')
+    graph_cmd.add_argument('--format', choices=('json', 'markdown'), default='json')
+    trace_cmd = sub.add_parser('trace')
+    trace_cmd.add_argument('--report', type=Path)
+    trace_cmd.add_argument('--evidence', type=Path)
     args = parser.parse_args()
     policy_path = args.policy or args.root / '.agents/verification.json'
     try:
@@ -119,6 +180,17 @@ def main():
                 return 0
             safe_print(json.dumps(grace_logs.summarize_logs(events),
                                   ensure_ascii=False, indent=2, sort_keys=True))
+            return 0
+        if args.command == 'graph':
+            document = graph_document(args.root, policy_path)
+            if args.format == 'json':
+                safe_print(json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True))
+            else:
+                safe_print(_graph_markdown(document))
+            return 0
+        if args.command == 'trace':
+            document = trace_document(args.root, policy_path, args.report, args.evidence)
+            safe_print(json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True))
             return 0
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError,
             TypeError, KeyError, RecursionError, OverflowError) as exc:

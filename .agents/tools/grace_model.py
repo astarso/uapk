@@ -485,6 +485,51 @@ def check_static(root, policy, model):
     return findings, modules, graph
 
 
+def build_trace(model, policy, modules, graph, target, *, report=None, evidence=None,
+                report_sha256=None, evidence_sha256=None):
+    records = evidence.get('records', []) if isinstance(evidence, dict) else []
+    if not isinstance(records, list):
+        records = []
+    requirements = {}
+    for rid, entry in sorted(graph.get('requirements', {}).items()):
+        linked = []
+        for record in records:
+            if not isinstance(record, dict) or record.get('requirement') != rid:
+                continue
+            observation = record.get('observation') if isinstance(record.get('observation'), dict) else {}
+            linked.append({
+                'check': record.get('check'),
+                'evidence_kind': record.get('evidence_kind'),
+                'status': record.get('status'),
+                'exit_code': record.get('exit_code'),
+                'log': observation.get('log'),
+                'log_sha256': observation.get('log_sha256'),
+            })
+        requirements[rid] = {**entry, 'evidence': linked}
+    hashes = None
+    if isinstance(report, dict):
+        hashes = {key: report.get(key) for key in ('code_sha256', 'policy_sha256', 'runner_sha256')}
+    return {
+        'version': 1,
+        'rigor': model.config.rigor,
+        'trusted_sha256': model.trusted_sha256,
+        'sha': target,
+        'base': report.get('base') if isinstance(report, dict) else None,
+        'task': report.get('task') if isinstance(report, dict) else None,
+        'status': report.get('status') if isinstance(report, dict) else None,
+        'reason': report.get('reason') if isinstance(report, dict) else None,
+        'hashes': hashes,
+        'requirements': requirements,
+        'modules': graph.get('modules', {}),
+        'scenarios': graph.get('scenarios', {}),
+        'contracts': graph.get('contracts', {}),
+        'measurements': evidence.get('measurements', []) if isinstance(evidence, dict) else [],
+        'findings': report.get('findings', []) if isinstance(report, dict) else [],
+        'report_sha256': report_sha256,
+        'evidence_sha256': evidence_sha256,
+    }
+
+
 def validate_scenario_result(model, check_id, output, result):
     if result.get('status') != 'PASS':
         return []

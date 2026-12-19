@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 import adr
+import grace_model
 import measure
 import verify
 import workplan
@@ -35,7 +36,7 @@ class DocsTests(unittest.TestCase):
         russian = (ROOT / 'README.ru.md').read_text(encoding='utf-8')
         self.assertEqual(link_targets(english), link_targets(russian))
         self.assertEqual(len(headings(english)), len(headings(russian)))
-        self.assertEqual(len(headings(english)), 15)
+        self.assertEqual(len(headings(english)), 16)
         self.assertEqual(re.findall(r'^(#{1,6})\s', english, re.M),
                          re.findall(r'^(#{1,6})\s', russian, re.M))
         self.assertEqual(sorted(re.findall(r'`([^`\n]+)`', english)),
@@ -70,27 +71,50 @@ class DocsTests(unittest.TestCase):
                         self.assertIn(fragment, slugs[destination], target)
 
     def test_adr_verified_metadata_and_evidence(self):
-        path = ROOT / 'docs/adr/0001-poteto-grace-discipline.md'
-        text = path.read_text(encoding='utf-8')
-        if '- Implementation: VERIFIED' in text:
-            self.assertNotIn('remains pending', text)
-            self.assertNotIn('does not claim verified acceptance', text)
-            match = re.search(r'^- Verified SHA:\s*([0-9a-f]{40,64})$', text, re.M)
-            self.assertIsNotNone(match)
-            subprocess.run(['git', '-C', str(ROOT), 'cat-file', '-e', match.group(1) + '^{commit}'],
-                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            evidence_path = re.search(r'docs/plans/[\w./-]+\.md', text)
-            self.assertIsNotNone(evidence_path)
-            self.assertTrue((ROOT / evidence_path.group(0)).is_file())
-            subprocess.run(['git', '-C', str(ROOT), 'cat-file', '-e',
-                            match.group(1) + ':' + evidence_path.group(0)],
-                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        else:
-            self.assertIn('- Implementation: IN_PROGRESS', text)
-            self.assertIn('- Verified SHA: -', text)
-            self.assertIn('- Evidence: -', text)
+        paths = sorted(ROOT.glob('docs/adr/[0-9]*.md'))
+        self.assertTrue(paths)
+        for path in paths:
+            with self.subTest(path=path.name):
+                text = path.read_text(encoding='utf-8')
+                if '- Implementation: VERIFIED' in text:
+                    self.assertNotIn('remains pending', text)
+                    self.assertNotIn('does not claim verified acceptance', text)
+                    match = re.search(r'^- Verified SHA:\s*([0-9a-f]{40,64})$', text, re.M)
+                    self.assertIsNotNone(match)
+                    subprocess.run(['git', '-C', str(ROOT), 'cat-file', '-e',
+                                    match.group(1) + '^{commit}'],
+                                   check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    evidence_path = re.search(r'docs/plans/[\w./-]+\.md', text)
+                    self.assertIsNotNone(evidence_path)
+                    self.assertTrue((ROOT / evidence_path.group(0)).is_file())
+                    subprocess.run(['git', '-C', str(ROOT), 'cat-file', '-e',
+                                    match.group(1) + ':' + evidence_path.group(0)],
+                                   check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                else:
+                    self.assertIn('- Implementation: IN_PROGRESS', text)
+                    self.assertIn('- Verified SHA: -', text)
+                    self.assertIn('- Evidence: -', text)
         _, errors = adr.check(ROOT / 'docs/adr')
         self.assertEqual(errors, [])
+
+    def test_grace_examples_validate_structurally(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            shutil.copytree(ROOT / '.agents/examples/grace', base / '.agents/grace')
+            model = grace_model.load_trusted_model(base / '.agents/verification.json')
+            self.assertIsNotNone(model)
+            self.assertEqual(model.config.rigor, 'standard')
+            self.assertEqual(set(model.requirements), {'R-EX-01'})
+            self.assertEqual(set(model.contracts), {'C-EX-01'})
+            self.assertEqual(set(model.scenarios), {'S-EX-01'})
+            policy = {
+                'requirements': [{'id': 'R-EX-01', 'source': 'prototype', 'description': 'x',
+                                  'method': 'machine'}],
+                'checks': [{'id': 'e2e_checkout', 'argv': ['true'], 'cwd': '.',
+                            'timeout_seconds': 1, 'tier': 'full',
+                            'requirements': ['R-EX-01'], 'evidence_kind': 'acceptance'}],
+            }
+            self.assertEqual(grace_model.validate_trusted_links(model, policy), [])
 
     def test_examples_validate_after_copy(self):
         with tempfile.TemporaryDirectory() as tmp:

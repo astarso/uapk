@@ -61,6 +61,7 @@ If the agent's session ends before the task is finished, the next contributor ca
 - **Persistent engineering context.** Important decisions and requirements live in the project rather than only in a chat history.
 - **Support for complex development work.** When necessary, you can divide tasks among contributors, coordinate dependencies, and review work through defined acceptance stages (gates).
 - **A proportionate process.** For a small fix, rules, a clear task, and tests are enough. You do not need to create an ADR, introduce gates, or fill out every template for every change.
+- **Optional GRACE-class traceability.** Requirements, module headers, generated `AGENTS.md` context, structured JSONL logs, semantic contracts, and end-to-end scenarios stay linked to fresh evidence and a trace artifact; choose `light`, `standard`, or `strict` rigor.
 
 ## How is UAPK different from a plain AGENTS.md?
 
@@ -83,7 +84,7 @@ UAPK is independent of your application's programming language, LLM provider, ag
 
 UAPK is not an AI agent, an orchestrator, a task management system, or a replacement for CI. It does not run models, automatically assign work, or guarantee that an agent will follow its instructions.
 
-Its scripts check configured commands, playbook evidence rules, real diff scope against a work plan, optional checker measurements on planted defects, replay consistency, the structure of architecture records, and conflicts declared in a work plan. They do not replace application tests, substantive code review, environment-level permission controls, or independent acceptance. Reviewer identity is procedural and not cryptographically authenticated; the project owner remains responsible for defining acceptance criteria and deciding who may approve the results. Verification policy version 2 is required; version 1 policies are rejected with an explicit migration message.
+Its scripts check configured commands, playbook evidence rules, real diff scope against a work plan, optional checker measurements on planted defects, replay consistency, the structure of architecture records, and conflicts declared in a work plan. The optional GRACE extension adds requirement, context, log, and semantic-contract checks, but it is still a practical traceability mechanism rather than a formal proof assistant and cannot prove that trusted requirements match the real business world. They do not replace application tests, substantive code review, environment-level permission controls, or independent acceptance. Reviewer identity is procedural and not cryptographically authenticated; the project owner remains responsible for defining acceptance criteria and deciding who may approve the results. Verification policy version 2 is required; version 1 policies are rejected with an explicit migration message.
 
 The scripts require **Python 3.10+ and Git**, with no third-party dependencies. You are free to choose your application's language and build system.
 
@@ -161,6 +162,7 @@ After copying the files, complete the initial configuration and checks described
 | [`.agents/PROJECT.md`](.agents/PROJECT.md) | The factual project profile, refined as needed. Not an installation instruction. |
 | [`.agents/guides/kit-lifecycle.md`](.agents/guides/kit-lifecycle.md) | Maintenance of an installed KIT: configuration, upgrades, recovery, and removal. |
 | [`.agents/guides/playbooks.md`](.agents/guides/playbooks.md) | Playbook routing, required evidence, measure, replay, and reviewer decisions. |
+| [`.agents/guides/grace.md`](.agents/guides/grace.md) | Optional requirement graph, generated context, structured logs, semantic contracts, and rigor profiles. |
 | [`.agents/rules/principles.md`](.agents/rules/principles.md) | Six engineering principles, their triggers, and how each is enforced. |
 | [`.agents/templates/START_PROMPT.md`](.agents/templates/START_PROMPT.md) | An optional development task template, not an installation prompt. |
 
@@ -188,6 +190,7 @@ Run the following commands from your project's root directory.
 | [Measure a configured checker on planted defects](.agents/guides/playbooks.md#measure) | `python3 .agents/tools/verify.py measure --check unit --out ../measure-unit` |
 | [Run verification for a commit](.agents/guides/verification.md) | `python3 .agents/tools/verify.py run --profile full --base "$BASE_SHA" --plan plan.json --task T-01 --out ../checks-full-01` |
 | [Replay recorded evidence](.agents/guides/playbooks.md#replay-and-review) | `python3 .agents/tools/verify.py replay --evidence ../checks-full-01/evidence.json --out ../replay-01` |
+| [Check the optional GRACE model](.agents/guides/grace.md) | `python3 .agents/tools/grace.py check` |
 | [Record a reviewer decision](.agents/guides/playbooks.md#replay-and-review) | `python3 .agents/tools/verify.py review --report ../checks-full-01/report.json --decision review.json --out ../review-01` |
 | [Check architecture decision records](.agents/guides/adr.md) | `python3 .agents/tools/adr.py check` |
 | [Find conflicts between parallel tasks](.agents/guides/coordination.md) | `python3 .agents/tools/workplan.py plan.json` |
@@ -195,6 +198,16 @@ Run the following commands from your project's root directory.
 By default, the [verification policy](.agents/verification.json) is in the `draft` state with policy version 2. In this state, `validate` returns exit code `2`. To enable verification, map the requirements to real project commands using the [example configuration](.agents/examples/verification.example.json), assign an `evidence_kind` to each check, and declare a playbook on each verified workplan task. Make sure the commands detect failures and agree on the transition to `configured`. Projects with policy version 1 must migrate following the [verification guide](.agents/guides/verification.md).
 
 For instructions on running checks against a specific commit, pass `--base`, `--plan`, and `--task`; add `--evidence` for playbook chains or measurements as described in the [verification guide](.agents/guides/verification.md) and [playbooks guide](.agents/guides/playbooks.md). The `measure` command requires a check with a configured `measure` bench and `min_kill_rate`; the shipped example includes one under `.agents/examples/measure-bench/`. A successful run confirms only the selected commands and gates, and only a `full` `PASS` report can be reviewed. Independent review is required before merging; `verify.py review` records the reviewer's separate decision.
+
+## GRACE model
+
+For projects that need requirement traceability, generated agent context, structured logs, semantic contracts, and end-to-end scenarios, the optional [GRACE extension](.agents/guides/grace.md) adds an opt-in `.agents/grace/` model with `light`, `standard`, and `strict` profiles. Base policy v2 works unchanged without it.
+
+```sh
+python3 .agents/tools/grace.py context --write
+python3 .agents/tools/grace.py graph --format markdown
+python3 .agents/tools/grace.py logs summarize --file events.jsonl
+```
 
 ## Developing the KIT
 

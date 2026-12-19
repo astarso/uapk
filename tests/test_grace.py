@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import evidence
 import grace
 import grace_context
 import grace_logs
@@ -680,6 +681,50 @@ class GraceTests(unittest.TestCase):
         result = self.run_verify('fast-scenario')
         self.assertEqual(result['status'], 'BLOCKED')
         self.assertEqual(result['reason'], 'GRACE_GRAPH_INVALID')
+
+    def test_graph_trace_cli_and_verify_trace_artifact(self):
+        graph = grace.graph_document(self.root, self.policy_path)
+        self.assertEqual(graph['rigor'], 'light')
+        requirement = graph['requirements']['R-001']
+        self.assertEqual(requirement['modules'], ['shop.checkout', 'shop.value'])
+        self.assertEqual(requirement['checks'], ['e2e_checkout', 'unit'])
+        self.assertEqual(requirement['scenarios'], ['S-001'])
+        self.assertEqual(requirement['contracts'], ['C-001'])
+        command = [sys.executable, str(KIT_ROOT / '.agents' / 'tools' / 'grace.py'),
+                   '--root', str(self.root), '--policy', str(self.policy_path)]
+        graph_json = subprocess.run(command + ['graph'], capture_output=True)
+        self.assertEqual(graph_json.returncode, 0, graph_json.stderr)
+        self.assertEqual(json.loads(graph_json.stdout), graph)
+        graph_md = subprocess.run(command + ['graph', '--format', 'markdown'], capture_output=True)
+        self.assertEqual(graph_md.returncode, 0, graph_md.stderr)
+        self.assertIn(b'GRACE graph (light)', graph_md.stdout)
+        self.assertIn(b'`R-001`', graph_md.stdout)
+        run = self.run_verify('trace-run')
+        self.assertEqual(run['status'], 'PASS', run)
+        out = self.folder / 'trace-run'
+        trace = json.loads((out / 'grace-trace.json').read_text())
+        self.assertEqual(trace['sha'], self.base)
+        self.assertEqual(trace['status'], 'PASS')
+        self.assertEqual(trace['report_sha256'], verify.digest_file(out / 'report.json'))
+        self.assertEqual(trace['evidence_sha256'], run['evidence_sha256'])
+        self.assertIsNone(evidence.find_acceptance_keys(trace))
+        req = trace['requirements']['R-001']
+        self.assertEqual(req['modules'], ['shop.checkout', 'shop.value'])
+        self.assertEqual(req['checks'], ['e2e_checkout', 'unit'])
+        self.assertEqual(req['scenarios'], ['S-001'])
+        self.assertEqual(req['contracts'], ['C-001'])
+        self.assertEqual({item['check'] for item in req['evidence']}, {'unit', 'e2e_checkout'})
+        self.assertTrue(all(item['status'] == 'PASS' for item in req['evidence']))
+        self.assertTrue(all(len(item['log_sha256']) == 64 for item in req['evidence']))
+        self.assertEqual(trace['trusted_sha256'],
+                         grace_model.load_trusted_model(self.policy_path).trusted_sha256)
+        traced = subprocess.run(command + ['trace', '--report', str(out / 'report.json'),
+                                           '--evidence', str(out / 'evidence.json')],
+                                capture_output=True)
+        self.assertEqual(traced.returncode, 0, traced.stderr)
+        self.assertEqual(json.loads(traced.stdout), trace)
+        self.assertEqual(grace.trace_document(self.root, self.policy_path,
+                                              out / 'report.json', out / 'evidence.json'), trace)
 
     def test_context_write_preserves_user_content_and_is_idempotent(self):
         context_path = self.root / 'src' / 'AGENTS.md'

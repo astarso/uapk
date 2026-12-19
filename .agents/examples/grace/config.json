@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "rigor": "standard",
+  "source_roots": ["src"],
+  "source_extensions": [".py"],
+  "context": {"filename": "AGENTS.md"},
+  "requirements": "requirements.json",
+  "contracts": "contracts.json",
+  "log_schema": "log-schema.json",
+  "scenarios": "scenarios.json"
+}
