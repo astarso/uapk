@@ -51,8 +51,9 @@ def validate_log_schema(data):
     keys(data, 'version levels events', 'Log schema')
     require(type(data['version']) is int and data['version'] == LOG_VERSION, 'Invalid log schema version')
     levels = data['levels']
-    require(isinstance(levels, list) and levels and len(set(levels)) == len(levels) and
-            all(value in LEVELS for value in levels), 'Invalid log schema levels')
+    require(isinstance(levels, list) and levels and
+            all(isinstance(value, str) and value in LEVELS for value in levels) and
+            len(set(levels)) == len(levels), 'Invalid log schema levels')
     raw_events = data['events']
     require(isinstance(raw_events, dict) and 0 < len(raw_events) <= MAX_EVENTS,
             'Log schema events must be a nonempty object')
@@ -84,7 +85,7 @@ def validate_log_schema(data):
 def validate_assertion(data, label):
     require(isinstance(data, dict), f'{label}: assertion must be an object')
     kind = data.get('assert')
-    require(kind in ASSERTION_KINDS, f'{label}: unknown assertion kind')
+    require(isinstance(kind, str) and kind in ASSERTION_KINDS, f'{label}: unknown assertion kind')
     if kind in ('exists', 'absent'):
         keys(data, 'assert event', label, optional='match')
         require(isinstance(data['event'], str) and identifier(data['event']), f'{label}: invalid event')
@@ -192,6 +193,10 @@ def _validate_event(obj, schema, label, line):
     return findings
 
 
+def _reject_constant(value):
+    raise ValueError(f'Invalid JSON constant: {value}')
+
+
 def parse_log_bytes(raw, schema, label='log'):
     if not isinstance(raw, bytes):
         return [], [_log_finding(label, 'log data must be bytes')]
@@ -203,19 +208,26 @@ def parse_log_bytes(raw, schema, label='log'):
         text = raw.decode('utf-8-sig')
     except UnicodeDecodeError:
         return [], [_log_finding(label, 'log is not valid UTF-8')]
-    lines = text.splitlines()
-    if not lines:
+    if not text:
         return [], [_log_finding(label, 'log contains no events')]
-    if len(lines) > MAX_LOG_LINES:
+    newlines = text.count('\n')
+    line_count = newlines if text.endswith('\n') else newlines + 1
+    if line_count > MAX_LOG_LINES:
         return [], [_log_finding(label, 'log exceeds line limit')]
+    lines = text.split('\n')
+    if lines and lines[-1] == '':
+        lines.pop()
     events = []
     findings = []
     for number, line in enumerate(lines, 1):
+        if line.endswith('\r'):
+            line = line[:-1]
         if not line.strip():
             findings.append(_log_finding(label, 'empty log line', number))
             continue
         try:
-            obj = json.loads(line, object_pairs_hook=unique_pairs)
+            obj = json.loads(line, object_pairs_hook=unique_pairs,
+                             parse_constant=_reject_constant)
         except (json.JSONDecodeError, ValueError, RecursionError, OverflowError) as exc:
             findings.append(_log_finding(label, f'invalid JSON log line: {exc}', number))
             continue

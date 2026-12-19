@@ -5,15 +5,20 @@ from pathlib import Path
 import re
 import stat
 
-from kit_common import (Finding, MAX_JSON, RUNTIME_MODULES, identifier, keys, literal_path, load,
-                        nonempty, require, runner_digest, sha256_bytes, sha256_json, text_path,
-                        tracked_paths)
+from kit_common import (DEVICE, Finding, MAX_JSON, RUNTIME_MODULES, identifier, keys,
+                        literal_path, load, nonempty, require, runner_digest, sha256_bytes,
+                        sha256_json, text_path, tracked_paths)
 import grace_context
 import grace_logs
 
 GRACE_CONFIG_VERSION = 1
 RIGOR_PROFILES = ('light', 'standard', 'strict')
+RESERVED_IDS = frozenset({'acceptance', 'accepted'})
 EXTENSION = re.compile(r'\.[A-Za-z0-9][A-Za-z0-9_.-]{0,15}\Z')
+
+
+def _grace_id(value):
+    return identifier(value) and value.lower() not in RESERVED_IDS
 
 
 @dataclass(frozen=True)
@@ -111,8 +116,10 @@ def _parse_config(data):
     else:
         keys(context, 'filename', 'Grace context')
         filename = context['filename']
-        require(isinstance(filename, str) and literal_path(filename) and '/' not in filename,
-                'Invalid context filename')
+        require(isinstance(filename, str) and literal_path(filename) and '/' not in filename and
+                not DEVICE.match(filename), 'Invalid context filename')
+    require(not any(filename.endswith(extension) for extension in extensions),
+            'Context filename must not use a source extension')
     refs = {}
     for field in ('requirements', 'contracts', 'log_schema', 'scenarios'):
         value = data[field]
@@ -131,7 +138,7 @@ def _parse_requirements(data):
     for item in raw:
         keys(item, 'id title statement priority source', 'Requirement')
         rid = item['id']
-        require(identifier(rid) and rid not in result, 'Invalid or duplicate requirement ID')
+        require(_grace_id(rid) and rid not in result, 'Invalid or duplicate requirement ID')
         require(nonempty(item['title']) and nonempty(item['statement']),
                 f'{rid}: title and statement are required')
         require(item['priority'] in ('must', 'should', 'may'), f'{rid}: invalid priority')
@@ -156,8 +163,8 @@ def _parse_contracts(data):
     for item in raw:
         keys(item, 'id requirement description assertions', 'Contract')
         cid = item['id']
-        require(identifier(cid) and cid not in result, 'Invalid or duplicate contract ID')
-        require(identifier(item['requirement']), f'{cid}: invalid requirement ID')
+        require(_grace_id(cid) and cid not in result, 'Invalid or duplicate contract ID')
+        require(_grace_id(item['requirement']), f'{cid}: invalid requirement ID')
         require(nonempty(item['description']), f'{cid}: description is required')
         assertions = item['assertions']
         require(isinstance(assertions, list) and 0 < len(assertions) <= grace_logs.MAX_ASSERTIONS,
@@ -177,8 +184,8 @@ def _parse_scenarios(data):
     for item in raw:
         keys(item, 'id requirement check contracts', 'Scenario')
         sid = item['id']
-        require(identifier(sid) and sid not in result, 'Invalid or duplicate scenario ID')
-        require(identifier(item['requirement']), f'{sid}: invalid requirement ID')
+        require(_grace_id(sid) and sid not in result, 'Invalid or duplicate scenario ID')
+        require(_grace_id(item['requirement']), f'{sid}: invalid requirement ID')
         require(identifier(item['check']), f'{sid}: invalid check ID')
         contracts = item['contracts']
         require(isinstance(contracts, list) and 0 < len(contracts) <= 256 and
@@ -225,7 +232,7 @@ def load_trusted_model(policy_path):
         return GraceModel(policy_path.resolve(), grace_dir.resolve(), config,
                           requirements, contracts, scenarios, log_schema,
                           files, trusted_sha256)
-    except (OSError, ValueError) as exc:
+    except (OSError, TypeError, ValueError) as exc:
         if str(exc).startswith('GRACE_CONFIG_INVALID:'):
             raise
         raise ValueError(f'GRACE_CONFIG_INVALID: {exc}') from exc
@@ -251,6 +258,14 @@ def validate_trusted_links(model, policy):
             findings.append(Finding('GRACE_GRAPH_INVALID',
                                     f'Contract {cid} references unknown requirement {contract.requirement}',
                                     {'contract': cid, 'requirement': contract.requirement}))
+        for assertion in contract.assertions:
+            events = ([assertion['event']] if assertion['assert'] != 'sequence'
+                      else [step['event'] for step in assertion['steps']])
+            for event in events:
+                if event not in model.log_schema.events:
+                    findings.append(Finding('GRACE_GRAPH_INVALID',
+                                            f'Contract {cid} references unknown log event {event}',
+                                            {'contract': cid, 'event': event}))
     for sid, scenario in sorted(model.scenarios.items()):
         if scenario.requirement not in model.requirements:
             findings.append(Finding('GRACE_GRAPH_INVALID',
@@ -383,7 +398,9 @@ def _check_coverage(model, policy, graph):
 
 
 def _source_matches(path, config):
-    if Path(path).suffix not in config.source_extensions:
+    name = path.rsplit('/', 1)[-1]
+    if not any(name.endswith(extension) and len(name) > len(extension)
+               for extension in config.source_extensions):
         return False
     return any(root == '.' or path == root or path.startswith(root + '/')
                for root in config.source_roots)

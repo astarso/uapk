@@ -9,7 +9,7 @@ trusted `verification.json`:
 
 - `config.json` selects `standard` rigor and points to the four model files.
 - `requirements.json` maps `R-EX-01` to a prototype path and anchor.
-- `log-schema.json` declares two checkout events and their classifiers/data.
+- `log-schema.json` declares three checkout events and their classifiers/data.
 - `contracts.json` asserts the requirement over structured log events.
 - `scenarios.json` binds `R-EX-01` to the full-tier policy check
   `e2e_checkout` and contract `C-EX-01`.

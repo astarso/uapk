@@ -14,19 +14,27 @@ files use the same 4 MiB, UTF-8, duplicate-key, and symlink guards as the
 rest of the KIT.
 
 - `config.json`: `version` (`1`), `rigor` (`light`, `standard`, or `strict`),
-  `source_roots`, `source_extensions`, optional `context` (`{"filename":
+  `source_roots`, `source_extensions` (suffix match, including multi-dot
+  extensions such as `.d.ts`), optional `context` (`{"filename":
   "AGENTS.md"}`), and literal relative paths to the four model files:
-  `requirements`, `contracts`, `log_schema`, and `scenarios`.
+  `requirements`, `contracts`, `log_schema`, and `scenarios`. The four model
+  paths and `config.json` must be distinct inside the grace directory. The
+  context filename is a basename without `/` or `.git`, must not be a Windows
+  device name or use a configured source extension, and defaults to
+  `AGENTS.md`.
 - `requirements.json`: requirements with unique `id`, `title`, `statement`,
   `priority` (`must`, `should`, or `may`), and `source` (`kind` is
-  `prototype` or `document`, `path` is a tracked repository path, optional
-  `anchor`).
+  `prototype` or `document`, `path` is a tracked regular non-symlink UTF-8
+  repository file up to 4 MiB, optional `anchor`). IDs `acceptance` and
+  `accepted` (case-insensitive) are reserved and rejected.
 - `contracts.json`: semantic contracts linked to a requirement, each with
-  `id`, `requirement`, `description`, and a nonempty `assertions` list.
+  `id`, `requirement`, `description`, and a nonempty `assertions` list. Every
+  assertion event name must be declared in `log-schema.json`.
 - `scenarios.json`: end-to-end bindings with `id`, `requirement`, `check`
   (an existing policy check ID), and a nonempty `contracts` list.
-- `log-schema.json`: allowed `levels`, and `events` keyed by event name; each
-  event declares its exact `classifiers` map and `required_data` paths.
+- `log-schema.json`: allowed `levels` (a nonempty subset of `debug`, `info`,
+  `warn`, `error`), and `events` keyed by event name; each event declares its
+  exact `classifiers` map and `required_data` paths.
 
 See the [complete JSON examples](../examples/grace/README.md). The
 [example policy](../examples/verification.example.json) and
@@ -49,8 +57,11 @@ per-function or per-class markup.
 ```
 
 Each header needs `id`, `purpose`, at least one `<keyword>`, and at least one
-`<requirement ref="..."/>`; `<trap>` is optional. The source roots and
-extensions select which tracked files are scanned.
+`<requirement ref="..."/>`; `<trap>` is optional. Reserved IDs
+`acceptance`/`accepted` are rejected. Headers are limited to 16 KiB, up to
+256 keywords/requirements/traps, and 2048 characters per text field; nested
+XML inside child elements is rejected. The source roots and extensions select
+which tracked files are scanned.
 
 Generate or check the managed context block in each module directory:
 
@@ -61,11 +72,14 @@ python3 .agents/tools/grace.py context
 
 The managed block is delimited by `<!-- GRACE-CONTEXT:BEGIN -->` and
 `<!-- GRACE-CONTEXT:END -->` in the configured filename (`AGENTS.md` by
-default). Existing text outside the block is preserved. `verify.py run` never
-writes context files; it blocks stale or missing context instead. In `strict`
-every tracked matching source file must carry a header. In `standard` and
-`strict` every module directory must have a fresh context block; `light`
-checks blocks only when present.
+default). Existing text outside the block is preserved byte-for-byte,
+including CRLF line endings; writes are size-checked (4 MiB), sanitized, and
+atomic, and a context filename may not collide with a module source.
+`verify.py run` never writes context files; it blocks stale or missing context
+instead. In `strict` every tracked matching source file must carry a header.
+In `standard` and `strict` every module directory must have a fresh tracked
+context block; `light` checks blocks only when present. Context metadata is
+HTML/Markdown-escaped so header text cannot inject raw markup or extra lines.
 
 ## Structured logs and semantic contracts
 
@@ -73,7 +87,9 @@ Scenario-bound checks print one JSON object per line to stdout/stderr. Each
 log envelope has `version` (`1`), an ISO-8601 timestamp with timezone,
 `level`, `event`, `classifiers`, `data`, and optional `trace` and `signals`.
 `classifiers` must equal the event's declared map, and `required_data` paths
-must exist in `data`. Files are limited to 16 MiB and 100,000 lines.
+must exist in `data`. Files are limited to 16 MiB and 100,000 lines; logs are
+strict JSON (non-finite `NaN`/`Infinity` constants are rejected), split on
+LF/CRLF only, and Unicode line separators inside JSON strings remain valid.
 
 Assertions in a contract support:
 
@@ -82,8 +98,10 @@ Assertions in a contract support:
 - `count`: matching `event` count within `min` and `max`, optional `match`;
 - `sequence`: ordered `steps` of `{"event": ..., "match": ...}`.
 
-`match` maps dotted paths over the whole envelope (for example
-`data.total`, `classifiers.domain`, or `data.items.0.sku`) to JSON scalars.
+`match` maps dotted paths (up to 256 characters) over the whole envelope (for
+example `data.total`, `classifiers.domain`, or `data.items.0.sku`) to JSON
+scalars. Assertion event names must exist in `log-schema.json`; a mistyped
+event cannot pass vacuously.
 
 Inspect standalone JSONL files or logs from another producer:
 
@@ -106,6 +124,11 @@ The profile is read only from the trusted `config.json`.
 
 ## CLI and verification
 
+All commands accept global `--root` (default: repository containing
+`grace.py`) and `--policy` (default: `<root>/.agents/verification.json`).
+They require `--root` to be a Git repository root; `logs` validates that root
+even when the log file is outside the repository.
+
 ```sh
 python3 .agents/tools/grace.py check
 python3 .agents/tools/grace.py graph --format json
@@ -116,8 +139,10 @@ python3 .agents/tools/grace.py trace --report ../checks-full-01/report.json \
 
 `check` validates the trusted model, graph, sources, coverage, and context
 with exit code `0` or `2`. `graph` projects requirements, modules, checks,
-scenarios, and contracts. `trace` augments the projection with evidence and
-report bindings.
+scenarios, and contracts. `trace` validates any supplied report schema and
+evidence schema/acceptance keys/bindings, then augments the projection with
+evidence and report digests. JSON CLI output is ASCII-escaped so it remains
+valid JSON under restrictive stdout encodings.
 
 `verify.py validate` checks the trusted GRACE model structurally when it is
 present. `verify.py run --profile full`:
@@ -126,14 +151,20 @@ present. `verify.py run --profile full`:
 2. runs static graph, source, coverage, and context gates before checks;
 3. validates scenario logs and semantic contracts after each scenario-bound
    check passes;
-4. writes `grace-trace.json` beside `report.json` and `evidence.json` with
-   requirement links, evidence/log hashes, and report/evidence digests.
+4. writes `grace-trace.json` before `report.json`, with requirement links,
+   evidence/log hashes, and report/evidence digests. A trace write/collision
+   failure prevents a PASS report from being published.
 
 `verify.py replay` reloads the same trusted model, rechecks static gates, and
-revalidates scenario logs and contracts from the replayed checks. Trusted
-GRACE files are folded into `runner_sha256`; changing a requirement,
-scenario, contract, schema, or config makes old evidence stale. Candidate
-headers, prototypes, and generated context are bound into `code_sha256`.
+revalidates scenario logs and contracts from the replayed checks. Every
+scenario-bound policy check must be present in the evidence records; omitted
+scenario checks block with `EVIDENCE_INVALID`. Trusted GRACE files are folded
+into `runner_sha256`; changing a requirement, scenario, contract, schema, or
+config makes old evidence stale. Candidate headers, prototypes, and generated
+context are bound into `code_sha256`; standard/strict context files must be
+tracked so they are part of that digest. Runs blocked before artifact output
+(invalid GRACE config or self-acceptance blocked reports) omit the trace and
+fall back to the base runner digest only when the trusted model cannot load.
 
 GRACE findings use stable codes: `GRACE_CONFIG_INVALID`,
 `GRACE_GRAPH_INVALID`, `GRACE_REQUIREMENT_UNLINKED`,

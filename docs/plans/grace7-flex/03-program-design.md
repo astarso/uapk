@@ -20,7 +20,8 @@ Changed:
 - `.agents/tools/replay.py` — use effective runner digest; reload trusted GRACE model; re-check static GRACE gates and scenario log/contracts during replay.
 - `.agents/tools/measure.py` — use effective runner digest for snapshot and input rechecks.
 - `.agents/guides/verification.md`, `.agents/guides/playbooks.md` — document optional GRACE gates, effective runner hash, trace/replay behavior, and point to the GRACE guide.
-- `.agents/rules/README.md` — route tasks that use GRACE models to the new guide.
+- `.agents/rules/README.md`, `.agents/examples/README.md` — route tasks that use GRACE models to the new guide and example.
+- `docs/plans/grace7-flex/01-product.md` — product problem, success metric, announcement, and scope (created before Gate 2).
 - `README.md`, `README.ru.md`, `CHANGELOG.md`, `INSTALL.md` — user-facing feature summary, parity-preserving Russian/English text, distribution notes.
 - `install.py` — add `tests/test_grace.py` to distribution; require new runtime modules in payload validation.
 - `tests/test_install.py`, `tests/test_docs.py` — updated installed assets/count/bytecode/example/docs/ADR checks.
@@ -216,9 +217,9 @@ Static finding codes and ownership:
 - `GRACE_CONFIG_INVALID` — malformed/unsafe trusted config/files (load or
   validate errors; `verify.py run` writes a blocked report with this reason).
 - `GRACE_GRAPH_INVALID` — malformed/duplicate module header, missing header
-  in strict coverage, unknown module requirement, missing/extra registry
-  requirement link, scenario check/requirement/contract link broken, scenario
-  check link missing requirement, or non-full scenario check in
+  in strict coverage, unknown module requirement, policy requirement missing
+  from the GRACE registry, broken scenario/contract/check requirement links,
+  unknown contract assertion event, or non-full scenario check in
   standard/strict.
 - `GRACE_REQUIREMENT_UNLINKED` — standard/strict missing module/check or
   missing scenario/contract for a machine requirement, registry requirement

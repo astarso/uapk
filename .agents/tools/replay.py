@@ -15,10 +15,11 @@ import grace_model
 import playbooks
 
 REPLAY_VERSION = 1
+_UNSET = object()
 
 
 def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
-                    policy=None, policy_hash=None, catalog=None, target=None, grace=None):
+                    policy=None, policy_hash=None, catalog=None, target=None, grace=_UNSET):
     root, policy_path, evidence_path, output = map(Path, (root, policy_path, evidence_path, output))
     require(output.is_dir(), f'Expected an existing output directory: {output}')
     directory = output.stat()
@@ -27,9 +28,10 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
         policy, policy_hash = load(policy_path)
         verify.validate(policy)
         catalog = playbooks.validate_playbook_dir(policy_path.parent / 'playbooks')
-        grace = grace_model.load_trusted_model(policy_path)
         target = head(root)
         require(SHA.fullmatch(target), 'Invalid HEAD')
+    if grace is _UNSET or (grace is None and grace_model.is_grace_enabled(policy_path)):
+        grace = grace_model.load_trusted_model(policy_path)
     checks = {item['id']: item for item in policy['checks']}
     starts = utc()
     report = {'version': REPLAY_VERSION, 'kind': 'replay-report', 'scope': 'replay-consistency',
@@ -105,6 +107,16 @@ def replay_evidence(root, policy_path, evidence_path, output, runner_sha256, *,
     if grace is not None and not findings and clean_worktree():
         grace_findings, _, _ = grace_model.check_static(root, policy, grace)
         findings.extend(grace_findings)
+    if grace is not None and isinstance(artifact, dict) and \
+            isinstance(artifact.get('records'), list) and not findings:
+        recorded_checks = {record.get('check') for record in artifact['records']
+                           if isinstance(record, dict)}
+        required_checks = {scenario.check for scenario in grace.scenarios.values()}
+        missing = sorted(required_checks - recorded_checks)
+        if missing:
+            findings.append(Finding('EVIDENCE_INVALID',
+                                    'Evidence omits scenario-bound GRACE check(s): ' +
+                                    ', '.join(missing), {'checks': missing}))
 
     executed = {}
     run_checks = isinstance(artifact, dict) and loaded_playbook is not None and not findings

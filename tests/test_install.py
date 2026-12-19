@@ -97,6 +97,30 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(list(self.root.rglob('__pycache__')), [])
         self.assertEqual(list(self.root.rglob('*.pyc')), [])
 
+    def test_installed_grace_check_reports_missing_model(self):
+        install.install(self.root)
+        for args in (['init', '-q'], ['config', 'user.name', 'Test'],
+                     ['config', 'user.email', 'test@example.invalid'], ['add', '.'],
+                     ['commit', '-qm', 'installed']):
+            subprocess.run(['git', '-C', str(self.root), *args], check=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        run = subprocess.run([sys.executable, '-B', '.agents/tools/grace.py', 'check'],
+                             cwd=self.root, capture_output=True)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn(b'No GRACE configuration found', run.stderr)
+
+    def test_missing_required_grace_runtime_module_rejected(self):
+        source = self.copy_distribution()
+        missing = Path('.agents/tools/grace.py')
+        (source / missing).unlink()
+        manifest = source / 'SHA256SUMS.txt'
+        lines = [line for line in manifest.read_text(encoding='utf-8').splitlines()
+                 if not line.endswith('./' + missing.as_posix())]
+        manifest.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        with patch.object(install, 'ROOT', source), self.assertRaisesRegex(ValueError, 'grace.py'):
+            install.install(self.root)
+        self.assertFalse(self.root.exists())
+
     def test_ascii_stdout_success_keeps_exit_codes(self):
         target = self.root.parent / 'проект'
         dry = subprocess.run([sys.executable, '-B', 'install.py', '--dry-run', str(target)],

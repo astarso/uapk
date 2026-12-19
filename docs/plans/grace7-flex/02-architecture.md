@@ -24,22 +24,24 @@ extension is configured. `grace7-flex` adds an optional, trusted
 
 Existing code changes are narrow and additive:
 
-- `verify.py` detects `.agents/grace/config.json` next to the trusted policy;
-  runs the static graph/prototype/context gates; validates scenario logs and
-  semantic contracts after the bound check executes; records GRACE findings
-  and writes `grace-trace.json` beside report/evidence. Without a GRACE config
-  no existing report/evidence behavior changes.
+- `verify.py` detects a `.agents/grace/` directory (or symlink, which is
+  rejected as invalid) next to the trusted policy and requires its
+  `config.json`; it runs the static graph/prototype/context gates, validates
+  scenario logs and semantic contracts after the bound check executes,
+  records GRACE findings, and writes `grace-trace.json` beside report/evidence.
+  Without a GRACE directory no existing report/evidence behavior changes.
 - `replay.py` reloads the same trusted model, revalidates scenario logs and
   contracts when replaying bound checks, and uses the same effective runner
   digest.
 - `measure.py` uses the same effective runner digest so measurement freshness
   stays consistent when GRACE is configured; mutation outcomes remain command
   exit-status measurement.
-- `kit_common.py` adds the new runtime modules to `RUNTIME_MODULES` and a
-  shared tracked-file helper. `evidence.py` schemas and `review.py` binding
-  fields do not change: trusted model changes stale evidence through
-  `runner_sha256`, candidate requirement/header/prototype/context changes
-  stale it through `code_sha256`.
+- `kit_common.py` adds the new runtime modules to `RUNTIME_MODULES` and
+  shared tracked-file/root helpers. Existing evidence/report schemas and
+  `verify.review`/`evidence` review-binding fields do not change: trusted
+  model changes stale evidence through `runner_sha256`, candidate
+  requirement/header/prototype/context changes stale it through
+  `code_sha256`.
 - Installer distribution, examples, guides, READMEs, changelog, tests, and a
   new ADR are updated. No existing policy-v2 project is forced to opt in.
 
@@ -86,8 +88,9 @@ to the candidate repository root.
   within the first 16 KiB; child tags carry `<keyword>`, `<requirement
   ref="..."/>`, and optional `<trap>`. One header per module file; no
   per-function or per-class markup. The parser tolerates arbitrary comment
-  prefixes around tag lines, parses with a strict XML parser, and enforces
-  size/depth/text limits.
+  prefixes around tag lines, parses with a strict XML parser, rejects nested
+  elements, and enforces item/text limits (256 items and 2048 characters per
+  text field). Reserved IDs `acceptance`/`accepted` are rejected.
 - `.agents/grace/scenarios.json` — end-to-end scenario bindings:
   `{scenarios: [{id, requirement, check, contracts}]}`. `check` references a
   configured policy check; in `standard`/`strict` it must be `full` tier.
@@ -108,11 +111,14 @@ to the candidate repository root.
   and related checks/scenarios/contracts. Existing content outside the block
   is preserved; stale/missing blocks are findings.
 - Runtime output — existing `report.json` and `evidence.json` keep their exact
-  schemas. When GRACE is enabled, `grace-trace.json` is also written: a
-  deterministic projection of requirement → modules → checks → scenarios →
-  contracts → fresh evidence/log hashes, plus report/evidence digests.
-  `grace.py graph` renders the static projection; `grace.py trace` augments
-  it with supplied report/evidence when present.
+  schemas. When GRACE is enabled, `grace-trace.json` is written before the
+  final report is published: a deterministic projection of requirement →
+  modules → checks → scenarios → contracts → fresh evidence/log hashes, plus
+  report/evidence digests. Runs blocked before artifact output (invalid GRACE
+  config or self-acceptance blocked reports) omit the trace and fall back to
+  the base runner digest only when the trusted model cannot load. `grace.py
+  graph` renders the static projection; `grace.py trace` augments it with
+  validated supplied report/evidence when present.
 - Findings use stable codes: `GRACE_CONFIG_INVALID`, `GRACE_GRAPH_INVALID`,
   `GRACE_REQUIREMENT_UNLINKED`, `GRACE_PROTOTYPE_MISSING`,
   `GRACE_CONTEXT_MISSING`, `GRACE_CONTEXT_STALE`, `GRACE_LOG_INVALID`, and

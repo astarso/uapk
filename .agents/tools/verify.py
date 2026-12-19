@@ -115,13 +115,22 @@ def _artifact_exclusions_valid(root, artifact):
 
 
 def _write_blocked_report(root, output, profile, base, policy_hash, finding, *, task_id=None,
-                          playbook=None, manual=None, checks=None, reason=None, findings=None):
+                          playbook=None, manual=None, checks=None, reason=None, findings=None,
+                          policy_path=None):
     target = head(root)
     try:
         code_sha256 = git_tree_digest(root, target, [])
     except (subprocess.SubprocessError, ValueError):
         code_sha256 = '0' * 64
-    runner_sha256 = runner_digest(TOOLS_DIR, RUNTIME_MODULES)
+    runner_sha256 = None
+    if policy_path is not None and grace_model.is_grace_enabled(policy_path):
+        try:
+            blocked_grace = grace_model.load_trusted_model(policy_path)
+            runner_sha256 = grace_model.effective_runner_digest(TOOLS_DIR, policy_path, blocked_grace)
+        except (OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
+            runner_sha256 = None
+    if runner_sha256 is None:
+        runner_sha256 = runner_digest(TOOLS_DIR, RUNTIME_MODULES)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     directory = output.stat()
     not_run = [{'id': item['id'], 'status': 'NOT_RUN', 'reason': reason or finding.code,
@@ -153,14 +162,20 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     if forbidden is not None:
         return _write_blocked_report(root, output, profile, base, policy_hash,
                                      Finding(forbidden.code, forbidden.message, forbidden.where),
-                                     task_id=task_id)
+                                     task_id=task_id, policy_path=policy_path)
     requirements, checks = validate(policy)
     try:
         grace = grace_model.load_trusted_model(policy_path)
-    except (OSError, ValueError) as exc:
+    except (OSError, TypeError, ValueError) as exc:
+        message = str(exc)
+        prefix = 'GRACE_CONFIG_INVALID:'
+        if message.startswith(prefix):
+            message = message[len(prefix):].strip()
+        manual = [r for r, v in requirements.items() if v['method'] == 'manual']
         return _write_blocked_report(root, output, profile, base, policy_hash,
-                                     Finding('GRACE_CONFIG_INVALID', str(exc)),
-                                     task_id=task_id, checks=checks)
+                                     Finding('GRACE_CONFIG_INVALID', message),
+                                     task_id=task_id, manual=manual, checks=checks,
+                                     policy_path=policy_path)
     catalog = playbooks.validate_playbook_dir(policy_path.parent / 'playbooks')
     require(base is not None, '--base is required for policy version 2')
     require(plan_path is not None, '--plan is required for policy version 2')
@@ -178,7 +193,7 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         return _write_blocked_report(root, output, profile, base, policy_hash,
                                      Finding(forbidden.code, forbidden.message, forbidden.where),
                                      task_id=task_id, playbook=selected_playbook,
-                                     manual=manual, checks=checks)
+                                     manual=manual, checks=checks, policy_path=policy_path)
     workplan.validate(plan)
     task = workplan.task_by_id(plan, task_id)
     require('playbook' in task, f'{task_id}: task must declare a playbook')
@@ -233,6 +248,12 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
     grace_modules = {}
     grace_graph = {}
     evidence_document = None
+    if grace is not None:
+        try:
+            grace_modules, _ = grace_model.scan_modules(root, grace)
+            grace_graph = grace_model.build_graph(grace, policy, grace_modules)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            grace_modules, grace_graph = {}, {}
     current_hashes = {'sha': target, 'base': base, 'task': task_id, 'code_sha256': code_sha256,
                       'policy_sha256': policy_hash, 'runner_sha256': runner_sha256,
                       'playbook_id': playbook.id, 'playbook_sha256': playbook.sha256}
@@ -456,19 +477,25 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
         report['evidence_sha256'] = digest_file(output / 'evidence.json')
     report['finished_at'] = utc()
     check_output_dir(output, directory)
-    with (output / 'report.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
-        json.dump(report, f, ensure_ascii=False, indent=2)
-        f.write('\n')
+    report_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode(
+        'utf-8', 'backslashreplace')
+    report_digest = sha256_bytes(report_bytes)
+    trace_bytes = None
     if grace is not None:
         trace = grace_model.build_trace(
             grace, policy, grace_modules, grace_graph, target,
             report=report, evidence=evidence_document,
-            report_sha256=digest_file(output / 'report.json'),
+            report_sha256=report_digest,
             evidence_sha256=report.get('evidence_sha256'))
-        with (output / 'grace-trace.json').open('x', encoding='utf-8', errors='backslashreplace') as f:
-            json.dump(trace, f, ensure_ascii=False, indent=2)
-            f.write('\n')
+        trace_bytes = (json.dumps(trace, ensure_ascii=False, indent=2) + '\n').encode(
+            'utf-8', 'backslashreplace')
+    if trace_bytes is not None:
+        with (output / 'grace-trace.json').open('xb') as stream:
+            stream.write(trace_bytes)
         check_output_dir(output, directory)
+    with (output / 'report.json').open('xb') as stream:
+        stream.write(report_bytes)
+    check_output_dir(output, directory)
     return report
 
 

@@ -272,6 +272,93 @@ def validate_run_evidence(data):
     return findings
 
 
+def validate_report_structure(report):
+    findings = []
+    if not isinstance(report, dict):
+        return [Finding('REPORT_INVALID', 'Report must be a JSON object')]
+    forbidden = find_acceptance_keys(report)
+    if forbidden is not None:
+        return [Finding('SELF_ACCEPTANCE_FORBIDDEN', forbidden.message, forbidden.where)]
+    try:
+        keys(report, REPORT_KEYS, 'Report')
+    except ValueError as exc:
+        return [Finding('REPORT_INVALID', str(exc))]
+    if type(report['version']) is not int or report['version'] != 2:
+        findings.append(Finding('REPORT_INVALID', 'Unsupported report version'))
+    if report['scope'] != 'machine-checks-only':
+        findings.append(Finding('REPORT_INVALID', 'Unsupported report scope'))
+    if report['profile'] not in ('fast', 'full'):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report profile'))
+    if not _valid_commit_sha(report['sha']):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report sha'))
+    if report['base'] is not None and not _valid_commit_sha(report['base']):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report base'))
+    for field in ('code_sha256', 'policy_sha256', 'runner_sha256'):
+        if not _valid_hash(report[field]):
+            findings.append(Finding('REPORT_INVALID', f'Invalid report {field}'))
+    if report['evidence_sha256'] is not None and not _valid_hash(report['evidence_sha256']):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report evidence_sha256'))
+    playbook = report['playbook']
+    if not (isinstance(playbook, dict) and set(playbook) == {'id', 'sha256'} and
+            identifier(playbook['id']) and _valid_hash(playbook['sha256'])):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report playbook binding'))
+    if not identifier(report['task']):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report task'))
+    excluded = report['excluded_paths']
+    if not (isinstance(excluded, list) and all(isinstance(value, str) and literal_path(value)
+                                              for value in excluded) and
+            len(set(excluded)) == len(excluded)):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report excluded_paths'))
+    for field in ('started_at', 'finished_at'):
+        if not nonempty(report[field]):
+            findings.append(Finding('REPORT_INVALID', f'Invalid report {field}'))
+    status = report['status']
+    reason = report['reason']
+    if status not in ('PASS', 'FAIL', 'BLOCKED'):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report status'))
+    if not (reason is None or nonempty(reason)):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report reason'))
+    if status == 'BLOCKED' and not nonempty(reason):
+        findings.append(Finding('REPORT_INVALID', 'BLOCKED report requires a reason'))
+    if status == 'PASS' and reason is not None:
+        findings.append(Finding('REPORT_INVALID', 'PASS report must not have a reason'))
+    findings_list = report['findings']
+    if not isinstance(findings_list, list):
+        findings.append(Finding('REPORT_INVALID', 'Report findings must be a list'))
+    else:
+        for index, item in enumerate(findings_list):
+            if not (isinstance(item, dict) and set(item) == {'code', 'message', 'where'} and
+                    nonempty(item['code']) and nonempty(item['message']) and
+                    isinstance(item['where'], dict)):
+                findings.append(Finding('REPORT_INVALID', 'Invalid report finding',
+                                        {'finding': index}))
+        if status == 'PASS' and findings_list:
+            findings.append(Finding('REPORT_INVALID', 'PASS report must not contain findings'))
+    checks = report['checks']
+    if not isinstance(checks, list):
+        findings.append(Finding('REPORT_INVALID', 'Report checks must be a list'))
+    else:
+        for index, item in enumerate(checks):
+            valid = (isinstance(item, dict) and identifier(item.get('id')) and
+                     item.get('status') in ('PASS', 'FAIL', 'BLOCKED', 'NOT_RUN') and
+                     (item.get('exit_code') is None or _is_int(item.get('exit_code'))) and
+                     (item.get('reason') is None or nonempty(item.get('reason'))))
+            if not valid:
+                findings.append(Finding('REPORT_INVALID', 'Invalid report check',
+                                        {'check': index}))
+    manual = report['manual_requirements']
+    if not (isinstance(manual, list) and all(identifier(value) for value in manual) and
+            len(set(manual)) == len(manual)):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report manual_requirements'))
+    protected = report['protected_changes']
+    if not (isinstance(protected, list) and all(isinstance(value, str) and value for value in protected) and
+            len(set(protected)) == len(protected)):
+        findings.append(Finding('REPORT_INVALID', 'Invalid report protected_changes'))
+    if report['integration_authorized'] is not False:
+        findings.append(Finding('REPORT_INVALID', 'Report must not authorize integration'))
+    return findings
+
+
 def validate_evidence_blob(raw):
     try:
         data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_pairs)

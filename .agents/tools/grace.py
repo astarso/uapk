@@ -93,12 +93,21 @@ def trace_document(root, policy_path, report_path=None, evidence_path=None):
     report = evidence_doc = report_hash = evidence_hash = None
     if report_path is not None:
         report, report_hash = load(Path(report_path))
-        require(isinstance(report, dict), 'Report must be a JSON object')
+        problems = evidence.validate_report_structure(report)
+        if problems:
+            raise ValueError(f'{problems[0].code}: {problems[0].message}')
     if evidence_path is not None:
         evidence_doc, evidence_hash = load(Path(evidence_path))
+        forbidden = evidence.find_acceptance_keys(evidence_doc)
+        if forbidden is not None:
+            raise ValueError(f'{forbidden.code}: {forbidden.message}')
         problems = evidence.validate_run_evidence(evidence_doc)
         if problems:
             raise ValueError(f'EVIDENCE_INVALID: {problems[0].message}')
+    if report is not None and evidence_doc is not None:
+        if (report['evidence_sha256'] != evidence_hash or report['sha'] != evidence_doc['sha'] or
+                report['base'] != evidence_doc['base'] or report['task'] != evidence_doc['task']):
+            raise ValueError('REPORT_BINDING_MISMATCH: report and evidence do not match')
     return grace_model.build_trace(model, policy, modules, graph, target,
                                    report=report, evidence=evidence_doc,
                                    report_sha256=report_hash, evidence_sha256=evidence_hash)
@@ -179,18 +188,18 @@ def main():
                 safe_print('OK:', len(events), 'log event(s) validated')
                 return 0
             safe_print(json.dumps(grace_logs.summarize_logs(events),
-                                  ensure_ascii=False, indent=2, sort_keys=True))
+                                  ensure_ascii=True, indent=2, sort_keys=True))
             return 0
         if args.command == 'graph':
             document = graph_document(args.root, policy_path)
             if args.format == 'json':
-                safe_print(json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True))
+                safe_print(json.dumps(document, ensure_ascii=True, indent=2, sort_keys=True))
             else:
                 safe_print(_graph_markdown(document))
             return 0
         if args.command == 'trace':
             document = trace_document(args.root, policy_path, args.report, args.evidence)
-            safe_print(json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True))
+            safe_print(json.dumps(document, ensure_ascii=True, indent=2, sort_keys=True))
             return 0
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError,
             TypeError, KeyError, RecursionError, OverflowError) as exc:

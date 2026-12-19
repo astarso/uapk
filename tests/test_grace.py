@@ -13,6 +13,7 @@ import grace
 import grace_context
 import grace_logs
 import grace_model
+import replay
 import verify
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
@@ -202,6 +203,11 @@ class GraceTests(unittest.TestCase):
                                     'action': 'computed', 'outcome': 'success'},
                     'required_data': ['total', 'currency'],
                 },
+                'checkout.failed': {
+                    'classifiers': {'domain': 'billing', 'aggregate': 'checkout',
+                                    'action': 'failed', 'outcome': 'failure'},
+                    'required_data': ['reason'],
+                },
             },
         }))
 
@@ -250,6 +256,12 @@ class GraceTests(unittest.TestCase):
         self.assertEqual(result['status'], 'BLOCKED')
         self.assertEqual(result['reason'], 'GRACE_CONFIG_INVALID')
         self.assertIn('GRACE_CONFIG_INVALID', {item['code'] for item in result['findings']})
+        finding = next(item for item in result['findings'] if item['code'] == 'GRACE_CONFIG_INVALID')
+        self.assertNotIn('GRACE_CONFIG_INVALID:', finding['message'])
+        self.assertEqual(result['manual_requirements'], ['R-002'])
+        self.assertEqual(result['runner_sha256'],
+                         verify.runner_digest(verify.TOOLS_DIR, verify.RUNTIME_MODULES))
+        self.assertFalse((self.folder / 'out' / 'grace-trace.json').exists())
 
     def test_verify_validate_grace_structure_and_unsafe_configs(self):
         command = [sys.executable, str(KIT_ROOT / '.agents' / 'tools' / 'verify.py'),
@@ -259,8 +271,10 @@ class GraceTests(unittest.TestCase):
         self.assertIn(b'State: configured', valid.stdout)
         config = self.root / '.agents' / 'grace' / 'config.json'
         contracts = self.root / '.agents' / 'grace' / 'contracts.json'
+        requirements = self.root / '.agents' / 'grace' / 'requirements.json'
         original_config = config.read_bytes()
         original_contracts = contracts.read_bytes()
+        escape_link = self.root / '.agents' / 'grace' / 'escape.json'
         try:
             data = json.loads(original_config)
             data['rigor'] = 'unknown'
@@ -274,6 +288,29 @@ class GraceTests(unittest.TestCase):
             self.assertEqual(deep.returncode, 2)
             self.assertIn(b'GRACE_CONFIG_INVALID', deep.stderr)
             contracts.write_bytes(original_contracts)
+            for mutate in (
+                lambda item: item.update(requirements='../outside.json'),
+                lambda item: item.update(contracts=item['requirements']),
+                lambda item: item.update(context={'filename': 'm.py'}),
+            ):
+                data = json.loads(original_config)
+                mutate(data)
+                config.write_text(json.dumps(data))
+                invalid = subprocess.run(command, capture_output=True)
+                self.assertEqual(invalid.returncode, 2)
+                self.assertIn(b'GRACE_CONFIG_INVALID', invalid.stderr)
+                config.write_bytes(original_config)
+            outside_requirements = self.folder / 'outside-requirements.json'
+            outside_requirements.write_bytes(requirements.read_bytes())
+            escape_link.symlink_to(outside_requirements)
+            data = json.loads(original_config)
+            data['requirements'] = 'escape.json'
+            config.write_text(json.dumps(data))
+            escaped = subprocess.run(command, capture_output=True)
+            self.assertEqual(escaped.returncode, 2)
+            self.assertIn(b'GRACE_CONFIG_INVALID', escaped.stderr)
+            escape_link.unlink()
+            config.write_bytes(original_config)
             outside = self.folder / 'outside-config.json'
             outside.write_bytes(original_config)
             config.unlink()
@@ -282,6 +319,8 @@ class GraceTests(unittest.TestCase):
             self.assertEqual(linked.returncode, 2)
             self.assertIn(b'GRACE_CONFIG_INVALID', linked.stderr)
         finally:
+            if escape_link.is_symlink():
+                escape_link.unlink()
             if config.is_symlink():
                 config.unlink()
             config.write_bytes(original_config)
@@ -359,6 +398,11 @@ class GraceTests(unittest.TestCase):
                 _, findings = grace_logs.parse_log_bytes(raw, schema)
                 self.assertTrue(findings)
                 self.assertEqual(findings[0].code, 'GRACE_LOG_INVALID')
+        for constant in ('NaN', 'Infinity', '-Infinity'):
+            raw = (json.dumps(computed()).replace('120', constant) + '\n').encode()
+            _, findings = grace_logs.parse_log_bytes(raw, schema)
+            self.assertTrue(findings, constant)
+            self.assertIn('invalid JSON log line', findings[0].message)
 
     def test_logs_assertions_and_summary(self):
         events = [
@@ -440,6 +484,8 @@ class GraceTests(unittest.TestCase):
         for bad in (
             {'version': 2, 'levels': ['info'], 'events': good_events},
             {'version': 1, 'levels': ['verbose'], 'events': good_events},
+            {'version': 1, 'levels': [['info']], 'events': good_events},
+            {'version': 1, 'levels': [{}], 'events': good_events},
             {'version': 1, 'levels': ['info'], 'events': {}},
             {'version': 1, 'levels': ['info'], 'events': {'x': {'classifiers': {}, 'required_data': []}}},
             {'version': 1, 'levels': ['info'], 'events': {'x': {
@@ -449,6 +495,8 @@ class GraceTests(unittest.TestCase):
                 grace_logs.validate_log_schema(bad)
         for bad in (
             {'assert': 'exists'},
+            {'assert': []},
+            {'assert': {}},
             {'assert': 'exists', 'event': 'checkout.computed', 'match': {}},
             {'assert': 'count', 'event': 'checkout.computed', 'min': 3, 'max': 1},
             {'assert': 'sequence', 'steps': []},
@@ -834,6 +882,333 @@ class GraceTests(unittest.TestCase):
         self.assertEqual(grace.trace_document(self.root, self.policy_path,
                                               out / 'report.json', out / 'evidence.json'), trace)
 
+    def test_logs_unicode_separators_and_early_line_limit(self):
+        schema = grace_model.load_trusted_model(self.policy_path).log_schema
+        document = log_event(
+            'checkout.computed',
+            {'domain': 'billing', 'aggregate': 'checkout',
+             'action': 'computed', 'outcome': 'success'},
+            {'total': 120, 'currency': 'RUB', 'note': 'a\u2028b\u2029c\u0085d'})
+        raw = (json.dumps(document, ensure_ascii=False) + '\n').encode('utf-8')
+        events, findings = grace_logs.parse_log_bytes(raw, schema)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(findings, [])
+        with patch.object(grace_logs, 'MAX_LOG_LINES', 5):
+            events, findings = grace_logs.parse_log_bytes(b'\n' * 6, schema)
+            self.assertEqual(events, [])
+            self.assertIn('line limit', findings[0].message)
+
+    def test_untracked_or_ignored_context_blocks(self):
+        self.set_rigor('standard')
+        (self.root / '.gitignore').write_text('src/AGENTS.md\n')
+        grace.context_write(self.root, self.policy_path)
+        self.refresh_base()
+        tracked = subprocess.check_output(
+            ['git', '-C', str(self.root), 'ls-files', '--', 'src/AGENTS.md']).decode().strip()
+        self.assertEqual(tracked, '')
+        self.assertTrue(verify.clean(self.root))
+        findings = grace.check(self.root, self.policy_path)
+        self.assertIn('GRACE_CONTEXT_MISSING', {item.code for item in findings})
+        self.assertTrue(any('not tracked' in item.message for item in findings))
+        result = self.run_verify('ignored-context')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_CONTEXT_MISSING')
+
+    def test_context_preserves_crlf_and_size_and_collision(self):
+        context_path = self.root / 'src' / 'AGENTS.md'
+        original = b'Team notes\r\nSecond line\r\n'
+        context_path.write_bytes(original)
+        self.assertEqual(grace.context_write(self.root, self.policy_path), ['src/AGENTS.md'])
+        first = context_path.read_bytes()
+        self.assertTrue(first.startswith(original))
+        self.assertIn(b'<!-- GRACE-CONTEXT:BEGIN -->', first)
+        self.assertEqual(grace.context_write(self.root, self.policy_path), [])
+        self.assertEqual(context_path.read_bytes(), first)
+        context_path.write_bytes(b'A' * 100)
+        with patch.object(grace_context, 'MAX_CONTEXT_BYTES', 150):
+            with self.assertRaisesRegex(ValueError, 'exceeds size limit'):
+                grace.context_write(self.root, self.policy_path)
+        self.assertEqual(context_path.read_bytes(), b'A' * 100)
+        config = self.root / '.agents' / 'grace' / 'config.json'
+        original_config = config.read_text()
+        data = json.loads(original_config)
+        data['context'] = {'filename': 'm.py'}
+        config.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'GRACE_CONFIG_INVALID'):
+            grace_model.load_trusted_model(self.policy_path)
+        config.write_text(original_config)
+
+    def test_source_extension_multidot_matches(self):
+        config = self.root / '.agents' / 'grace' / 'config.json'
+        data = json.loads(config.read_text())
+        data['source_extensions'] = ['.d.ts']
+        config.write_text(json.dumps(data))
+        (self.root / 'src' / 'types.d.ts').write_text(
+            '// <grace-module id="types.checkout" purpose="Typed checkout module">\n'
+            '// <keyword>checkout</keyword>\n'
+            '// <requirement ref="R-001"/>\n'
+            '// </grace-module>\n')
+        self.refresh_base()
+        self.assertEqual(grace.check(self.root, self.policy_path), [])
+        graph = grace.graph_document(self.root, self.policy_path)
+        self.assertEqual(graph['modules']['types.checkout']['path'], 'src/types.d.ts')
+        self.assertEqual(graph['requirements']['R-001']['modules'], ['types.checkout'])
+
+    def test_contract_unknown_event_blocks(self):
+        contracts_path = self.root / '.agents' / 'grace' / 'contracts.json'
+        data = json.loads(contracts_path.read_text())
+        data['contracts'][0]['assertions'][0]['event'] = 'checkout.unknown'
+        contracts_path.write_text(json.dumps(data))
+        self.refresh_base()
+        findings = grace.check(self.root, self.policy_path)
+        self.assertIn('GRACE_GRAPH_INVALID', {item.code for item in findings})
+        self.assertTrue(any('unknown log event' in item.message for item in findings))
+        result = self.run_verify('unknown-event')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_GRAPH_INVALID')
+
+    def test_trace_rejects_invalid_report_and_binding(self):
+        run = self.run_verify('trace-validation')
+        self.assertEqual(run['status'], 'PASS', run)
+        out = self.folder / 'trace-validation'
+        report = json.loads((out / 'report.json').read_text())
+        bad = self.folder / 'bad-report.json'
+        bad.write_text(json.dumps({'accepted': True, 'findings': [
+            {'code': 'X', 'message': 'm', 'where': {}}]}))
+        with self.assertRaisesRegex(ValueError, 'SELF_ACCEPTANCE_FORBIDDEN'):
+            grace.trace_document(self.root, self.policy_path, bad, out / 'evidence.json')
+        incomplete = self.folder / 'incomplete-report.json'
+        incomplete.write_text(json.dumps({'version': 2}))
+        with self.assertRaisesRegex(ValueError, 'REPORT_INVALID'):
+            grace.trace_document(self.root, self.policy_path, incomplete, out / 'evidence.json')
+        mismatched = json.loads(json.dumps(report))
+        mismatched['evidence_sha256'] = '0' * 64
+        mismatch_path = self.folder / 'mismatched-report.json'
+        mismatch_path.write_text(json.dumps(mismatched))
+        with self.assertRaisesRegex(ValueError, 'REPORT_BINDING_MISMATCH'):
+            grace.trace_document(self.root, self.policy_path, mismatch_path, out / 'evidence.json')
+        bad_finding = json.loads(json.dumps(report))
+        bad_finding['status'] = 'BLOCKED'
+        bad_finding['reason'] = 'X'
+        bad_finding['findings'] = [{'code': 'X', 'message': 'm', 'where': {'accepted': True}}]
+        finding_path = self.folder / 'finding-report.json'
+        finding_path.write_text(json.dumps(bad_finding))
+        with self.assertRaisesRegex(ValueError, 'SELF_ACCEPTANCE_FORBIDDEN'):
+            grace.trace_document(self.root, self.policy_path, finding_path, out / 'evidence.json')
+
+    def test_replay_requires_scenario_records_and_direct_api_loads_grace(self):
+        run = self.run_verify('strip-record')
+        self.assertEqual(run['status'], 'PASS', run)
+        evidence_path = self.folder / 'strip-record' / 'evidence.json'
+        document = json.loads(evidence_path.read_text())
+        document['records'] = [record for record in document['records']
+                               if record.get('check') != 'e2e_checkout']
+        self.assertTrue(document['records'])
+        self.assertEqual(evidence.validate_run_evidence(document), [])
+        stripped = self.folder / 'stripped-evidence.json'
+        stripped.write_text(json.dumps(document))
+        result = verify.run_replay(self.root, self.policy_path, stripped,
+                                   self.folder / 'strip-replay')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'EVIDENCE_INVALID')
+        self.assertIn('scenario-bound', result['findings'][0]['message'])
+        external = self.folder / 'external_total.txt'
+        external.write_text('120')
+        (self.root / 'scripts' / 'e2e_checkout.py').write_text(
+            'import json\n'
+            'from pathlib import Path\n'
+            f'total = int(Path({str(external)!r}).read_text())\n'
+            'events = [\n'
+            '    {"version": 1, "timestamp": "2026-12-19T00:00:00+00:00", "level": "info",\n'
+            '     "event": "checkout.started",\n'
+            '     "classifiers": {"domain": "billing", "aggregate": "checkout",\n'
+            '                     "action": "started", "outcome": "success"},\n'
+            '     "data": {"cart": "c1"}},\n'
+            '    {"version": 1, "timestamp": "2026-12-19T00:00:00+00:00", "level": "info",\n'
+            '     "event": "checkout.computed",\n'
+            '     "classifiers": {"domain": "billing", "aggregate": "checkout",\n'
+            '                     "action": "computed", "outcome": "success"},\n'
+            '     "data": {"total": total, "currency": "RUB"}},\n'
+            ']\n'
+            'for event in events:\n'
+            '    print(json.dumps(event))\n')
+        self.commit()
+        fresh = self.run_verify('direct-pass')
+        self.assertEqual(fresh['status'], 'PASS', fresh)
+        external.write_text('130')
+        policy, policy_hash = verify.load(self.policy_path)
+        catalog = verify.playbooks.validate_playbook_dir(self.policy_path.parent / 'playbooks')
+        target = verify.head(self.root)
+        runner_sha = grace_model.effective_runner_digest(KIT_ROOT / '.agents' / 'tools',
+                                                        self.policy_path)
+        direct_out = self.folder / 'direct-replay'
+        direct_out.mkdir()
+        direct = replay.replay_evidence(
+            self.root, self.policy_path, self.folder / 'direct-pass' / 'evidence.json',
+            direct_out, runner_sha, policy=policy, policy_hash=policy_hash,
+            catalog=catalog, target=target)
+        self.assertEqual(direct['status'], 'BLOCKED')
+        self.assertEqual(direct['reason'], 'GRACE_CONTRACT_FAILED')
+
+    def test_trace_collision_prevents_pass_report(self):
+        out = self.folder / 'trace-collision'
+        self.policy['checks'][0]['argv'] = [
+            sys.executable, '-B', '-c',
+            f"from pathlib import Path; Path({str(out / 'grace-trace.json')!r}).write_text('reserved')",
+        ]
+        self.policy_path.write_text(json.dumps(self.policy))
+        self.refresh_base()
+        with self.assertRaises(FileExistsError):
+            verify.run(self.root, self.policy_path, 'full', self.base, out,
+                       plan_path=self.plan_path, task_id='T-01')
+        self.assertEqual((out / 'grace-trace.json').read_text(), 'reserved')
+        self.assertFalse((out / 'report.json').exists())
+        review = self.folder / 'review'
+        with self.assertRaises((OSError, ValueError)):
+            verify.review(out / 'report.json', self.folder / 'decision.json', review, root=self.root)
+
+    def test_draft_run_trace_has_graph_and_effective_runner(self):
+        self.set_rigor('standard')
+        grace.context_write(self.root, self.policy_path)
+        self.refresh_base()
+        self.policy['state'] = 'draft'
+        self.policy_path.write_text(json.dumps(self.policy))
+        self.refresh_base()
+        result = self.run_verify('draft-run')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'POLICY_DRAFT')
+        trace = json.loads((self.folder / 'draft-run' / 'grace-trace.json').read_text())
+        self.assertEqual(trace['status'], 'BLOCKED')
+        self.assertEqual(trace['requirements']['R-001']['modules'],
+                         ['shop.checkout', 'shop.value'])
+        self.assertIn('shop.checkout', trace['modules'])
+        self.assertEqual(result['runner_sha256'],
+                         grace_model.effective_runner_digest(KIT_ROOT / '.agents' / 'tools',
+                                                             self.policy_path))
+
+    def test_plan_self_acceptance_uses_effective_runner(self):
+        plan = json.loads(json.dumps(self.plan))
+        plan['tasks'][0]['acceptance'] = 'accepted'
+        plan_path = self.folder / 'bad-plan.json'
+        plan_path.write_text(json.dumps(plan))
+        out = self.folder / 'self-block'
+        result = verify.run(self.root, self.policy_path, 'full', self.base, out,
+                            plan_path=plan_path, task_id='T-01')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'SELF_ACCEPTANCE_FORBIDDEN')
+        self.assertEqual(result['runner_sha256'],
+                         grace_model.effective_runner_digest(KIT_ROOT / '.agents' / 'tools',
+                                                             self.policy_path))
+        self.assertEqual(result['manual_requirements'], ['R-002'])
+        self.assertFalse((out / 'grace-trace.json').exists())
+
+    def test_unhashable_grace_config_values_blocked(self):
+        log_schema = self.root / '.agents' / 'grace' / 'log-schema.json'
+        contracts = self.root / '.agents' / 'grace' / 'contracts.json'
+        original_schema = log_schema.read_text()
+        original_contracts = contracts.read_text()
+        try:
+            data = json.loads(original_schema)
+            data['levels'] = [['info']]
+            log_schema.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'GRACE_CONFIG_INVALID'):
+                grace_model.load_trusted_model(self.policy_path)
+            result = self.run_verify('bad-levels')
+            self.assertEqual(result['status'], 'BLOCKED')
+            self.assertEqual(result['reason'], 'GRACE_CONFIG_INVALID')
+            log_schema.write_text(original_schema)
+            data = json.loads(original_contracts)
+            data['contracts'][0]['assertions'][0]['assert'] = []
+            contracts.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'GRACE_CONFIG_INVALID'):
+                grace_model.load_trusted_model(self.policy_path)
+            result = self.run_verify('bad-assert')
+            self.assertEqual(result['status'], 'BLOCKED')
+            self.assertEqual(result['reason'], 'GRACE_CONFIG_INVALID')
+        finally:
+            log_schema.write_text(original_schema)
+            contracts.write_text(original_contracts)
+
+    def test_ascii_json_outputs_are_valid_json(self):
+        requirements = self.root / '.agents' / 'grace' / 'requirements.json'
+        data = json.loads(requirements.read_text())
+        data['requirements'][0]['title'] = 'Checkout 😀 total'
+        requirements.write_text(json.dumps(data, ensure_ascii=False))
+        shop = self.root / 'src' / 'shop.py'
+        shop.write_text(shop.read_text().replace(
+            'Compute checkout totals', 'Compute checkout totals 😀'))
+        env = dict(os.environ, PYTHONIOENCODING='ascii')
+        command = [sys.executable, str(KIT_ROOT / '.agents' / 'tools' / 'grace.py'),
+                   '--root', str(self.root), '--policy', str(self.policy_path)]
+        graph_run = subprocess.run(command + ['graph'], env=env, capture_output=True)
+        self.assertEqual(graph_run.returncode, 0, graph_run.stderr)
+        graph = json.loads(graph_run.stdout.decode('ascii'))
+        self.assertIn('😀', graph['requirements']['R-001']['title'])
+        self.assertIn('😀', graph['modules']['shop.checkout']['purpose'])
+        trace_run = subprocess.run(command + ['trace'], env=env, capture_output=True)
+        self.assertEqual(trace_run.returncode, 0, trace_run.stderr)
+        trace = json.loads(trace_run.stdout.decode('ascii'))
+        self.assertEqual(trace['requirements']['R-001']['modules'],
+                         ['shop.checkout', 'shop.value'])
+        schema_path = self.root / '.agents' / 'grace' / 'log-schema.json'
+        original_schema = schema_path.read_text()
+        try:
+            schema = json.loads(original_schema)
+            schema['events']['checkout.computed']['classifiers']['domain'] = '😀'
+            schema_path.write_text(json.dumps(schema, ensure_ascii=False))
+            log_path = self.folder / 'emoji.jsonl'
+            log_path.write_text(json.dumps(log_event(
+                'checkout.computed',
+                {'domain': '😀', 'aggregate': 'checkout',
+                 'action': 'computed', 'outcome': 'success'},
+                {'total': 120, 'currency': 'RUB'}), ensure_ascii=False) + '\n')
+            summary_run = subprocess.run(command + ['logs', 'summarize', '--file', str(log_path)],
+                                         env=env, capture_output=True)
+            self.assertEqual(summary_run.returncode, 0, summary_run.stderr)
+            summary = json.loads(summary_run.stdout.decode('ascii'))
+            self.assertEqual(summary['classifiers']['domain'], {'😀': 1})
+        finally:
+            schema_path.write_text(original_schema)
+
+    def test_custom_context_filename_and_fast_profile(self):
+        config = self.root / '.agents' / 'grace' / 'config.json'
+        data = json.loads(config.read_text())
+        data['rigor'] = 'standard'
+        data['context'] = {'filename': 'CONTEXT.md'}
+        config.write_text(json.dumps(data))
+        grace.context_write(self.root, self.policy_path)
+        self.assertTrue((self.root / 'src' / 'CONTEXT.md').is_file())
+        self.refresh_base()
+        self.assertEqual(grace.check(self.root, self.policy_path), [])
+        self.assertEqual(self.run_verify('custom-full')['status'], 'PASS')
+        fast = verify.run(self.root, self.policy_path, 'fast', self.base,
+                          self.folder / 'custom-fast', plan_path=self.plan_path, task_id='T-01')
+        self.assertEqual(fast['status'], 'PASS', fast)
+        self.assertEqual(fast['profile'], 'fast')
+        self.assertTrue((self.folder / 'custom-fast' / 'grace-trace.json').is_file())
+
+    def test_context_sanitization_and_reserved_requirement(self):
+        module = grace_context.Module(
+            'shop.x', 'src/evil\nINJECTED LINE.py', '<b>raw</b>',
+            ('k<',), ('R-001',), ('t`[x]',))
+        graph = {'requirements': {'R-001': {
+            'title': '<i>Title</i>', 'statement': 'S', 'priority': 'must',
+            'source': {'path': 'p', 'anchor': None},
+            'modules': [], 'checks': [], 'scenarios': [], 'contracts': []}}}
+        block = grace_context.render_context_block('src\nINJECTED DIR', [module], graph)
+        self.assertNotIn('<b>', block)
+        self.assertNotIn('<i>', block)
+        self.assertNotIn('\nINJECTED', block)
+        self.assertIn('&lt;b&gt;', block)
+        requirements_path = self.root / '.agents' / 'grace' / 'requirements.json'
+        original = requirements_path.read_text()
+        data = json.loads(original)
+        data['requirements'][0]['id'] = 'accepted'
+        requirements_path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'GRACE_CONFIG_INVALID'):
+            grace_model.load_trusted_model(self.policy_path)
+        requirements_path.write_text(original)
+
     def test_context_write_preserves_user_content_and_is_idempotent(self):
         context_path = self.root / 'src' / 'AGENTS.md'
         context_path.write_text('Team notes\n')
@@ -907,6 +1282,10 @@ class GraceTests(unittest.TestCase):
         stray.write_text(context_text)
         self.refresh_base()
         self.assertIn('GRACE_CONTEXT_STALE', {item.code for item in grace.check(self.root, self.policy_path)})
+        stray.unlink()
+        stray.symlink_to('../src/AGENTS.md')
+        self.refresh_base()
+        self.assertIn('GRACE_CONTEXT_STALE', {item.code for item in grace.check(self.root, self.policy_path)})
 
     def test_header_parser_handles_comment_prefixes_and_rejects_malformed_xml(self):
         file_path = self.folder / 'module.js'
@@ -944,6 +1323,23 @@ class GraceTests(unittest.TestCase):
             ('no-keyword.js', '// <grace-module id="x" purpose="x">\n'
                               '// <requirement ref="R-001"/>\n'
                               '// </grace-module>\n'),
+            ('nested-keyword.js', '// <grace-module id="x" purpose="x">\n'
+                                  '// <keyword>alpha <b>BETA</b> gamma</keyword>\n'
+                                  '// <requirement ref="R-001"/>\n'
+                                  '// </grace-module>\n'),
+            ('nested-trap.js', '// <grace-module id="x" purpose="x">\n'
+                               '// <keyword>k</keyword>\n'
+                               '// <requirement ref="R-001"/>\n'
+                               '// <trap>before <i>inside</i> after</trap>\n'
+                               '// </grace-module>\n'),
+            ('reserved-id.js', '// <grace-module id="accepted" purpose="x">\n'
+                               '// <keyword>k</keyword>\n'
+                               '// <requirement ref="R-001"/>\n'
+                               '// </grace-module>\n'),
+            ('long-purpose.js', f'// <grace-module id="x" purpose="{"p" * 2049}">\n'
+                                '// <keyword>k</keyword>\n'
+                                '// <requirement ref="R-001"/>\n'
+                                '// </grace-module>\n'),
         ):
             path = self.folder / name
             path.write_text(content)

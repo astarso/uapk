@@ -41,9 +41,14 @@ class DocsTests(unittest.TestCase):
                          re.findall(r'^(#{1,6})\s', russian, re.M))
         self.assertEqual(sorted(re.findall(r'`([^`\n]+)`', english)),
                          sorted(re.findall(r'`([^`\n]+)`', russian)))
-        blocks_en = [body for lang, body in re.findall(r'```([a-z]*)\n(.*?)```', english, re.S) if lang != 'text']
-        blocks_ru = [body for lang, body in re.findall(r'```([a-z]*)\n(.*?)```', russian, re.S) if lang != 'text']
-        self.assertEqual(blocks_en, blocks_ru)
+        all_en = re.findall(r'```([a-z]*)\n(.*?)```', english, re.S)
+        all_ru = re.findall(r'```([a-z]*)\n(.*?)```', russian, re.S)
+        self.assertEqual([lang for lang, _ in all_en], [lang for lang, _ in all_ru])
+        for (lang_en, body_en), (_lang_ru, body_ru) in zip(all_en, all_ru):
+            if lang_en == 'text':
+                self.assertEqual(len(body_en.splitlines()), len(body_ru.splitlines()))
+            else:
+                self.assertEqual(body_en, body_ru)
 
     def test_markdown_links_and_anchors_resolve(self):
         documents = sorted(path for path in ROOT.rglob('*.md') if '.git' not in path.parts)
