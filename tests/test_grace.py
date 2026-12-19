@@ -59,6 +59,8 @@ class GraceTests(unittest.TestCase):
             '# <requirement ref="R-001"/>\n'
             '# </grace-module>\n'
             'VALUE = "good"\n')
+        (self.root / 'scripts').mkdir()
+        self.write_e2e_script()
         (self.root / '.agents' / 'grace').mkdir(parents=True)
         shutil.copytree(KIT_ROOT / '.agents' / 'playbooks', self.root / '.agents' / 'playbooks')
         self.write_grace_files()
@@ -70,7 +72,7 @@ class GraceTests(unittest.TestCase):
             'version': 1, 'base': self.base,
             'tasks': [{
                 'id': 'T-01', 'title': 'checkout', 'depends_on': [],
-                'writes': ['AGENTS.md', '.agents', 'src', 'prototypes'],
+                'writes': ['AGENTS.md', '.agents', 'src', 'scripts', 'prototypes'],
                 'resources': [], 'playbook': 'feature',
             }],
         }
@@ -99,10 +101,40 @@ class GraceTests(unittest.TestCase):
                 'id': 'unit', 'argv': [sys.executable, '-B', '-c', 'raise SystemExit(0)'],
                 'cwd': '.', 'timeout_seconds': 5, 'tier': 'fast',
                 'evidence_kind': 'acceptance', 'requirements': ['R-001'],
+            }, {
+                'id': 'e2e_checkout',
+                'argv': [sys.executable, '-B', 'scripts/e2e_checkout.py'],
+                'cwd': '.', 'timeout_seconds': 5, 'tier': 'full',
+                'evidence_kind': 'acceptance', 'requirements': ['R-001'],
             }],
             'protected_paths': ['AGENTS.md', '.agents'],
         }
         self.policy_path.write_text(json.dumps(self.policy))
+
+    def write_e2e_script(self, total=120, include_computed=True, classifiers=None):
+        computed_classifiers = classifiers if classifiers is not None else {
+            'domain': 'billing', 'aggregate': 'checkout',
+            'action': 'computed', 'outcome': 'success',
+        }
+        events = [{
+            'version': 1, 'timestamp': '2026-12-19T00:00:00+00:00', 'level': 'info',
+            'event': 'checkout.started',
+            'classifiers': {'domain': 'billing', 'aggregate': 'checkout',
+                            'action': 'started', 'outcome': 'success'},
+            'data': {'cart': 'c1'},
+        }]
+        if include_computed:
+            events.append({
+                'version': 1, 'timestamp': '2026-12-19T00:00:00+00:00', 'level': 'info',
+                'event': 'checkout.computed',
+                'classifiers': computed_classifiers,
+                'data': {'total': total, 'currency': 'RUB'},
+            })
+        (self.root / 'scripts' / 'e2e_checkout.py').write_text(
+            'import json\n'
+            f'events = {events!r}\n'
+            'for event in events:\n'
+            '    print(json.dumps(event))\n')
 
     def write_grace_files(self):
         grace_dir = self.root / '.agents' / 'grace'
@@ -125,8 +157,30 @@ class GraceTests(unittest.TestCase):
                             'anchor': '#checkout-total'}},
             ],
         }))
-        (grace_dir / 'contracts.json').write_text(json.dumps({'version': 1, 'contracts': []}))
-        (grace_dir / 'scenarios.json').write_text(json.dumps({'version': 1, 'scenarios': []}))
+        (grace_dir / 'contracts.json').write_text(json.dumps({
+            'version': 1,
+            'contracts': [{
+                'id': 'C-001', 'requirement': 'R-001',
+                'description': 'Checkout emits the expected total.',
+                'assertions': [
+                    {'assert': 'exists', 'event': 'checkout.computed',
+                     'match': {'data.total': 120, 'data.currency': 'RUB'}},
+                    {'assert': 'count', 'event': 'checkout.computed', 'min': 1, 'max': 1},
+                    {'assert': 'absent', 'event': 'checkout.failed'},
+                    {'assert': 'sequence', 'steps': [
+                        {'event': 'checkout.started'},
+                        {'event': 'checkout.computed'},
+                    ]},
+                ],
+            }],
+        }))
+        (grace_dir / 'scenarios.json').write_text(json.dumps({
+            'version': 1,
+            'scenarios': [{
+                'id': 'S-001', 'requirement': 'R-001',
+                'check': 'e2e_checkout', 'contracts': ['C-001'],
+            }],
+        }))
         (grace_dir / 'log-schema.json').write_text(json.dumps({
             'version': 1, 'levels': ['debug', 'info', 'warn', 'error'],
             'events': {
@@ -371,6 +425,63 @@ class GraceTests(unittest.TestCase):
         with patch.object(grace_logs, 'MAX_LOG_LINES', 1):
             _, findings = grace_logs.parse_log_bytes(raw + b'\n' + raw, schema)
             self.assertTrue(any('line limit' in item.message for item in findings))
+
+    def test_scenario_wrong_business_value_contract_fails(self):
+        self.write_e2e_script(total=130)
+        self.commit()
+        result = self.run_verify('wrong-value')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_CONTRACT_FAILED')
+        self.assertEqual({item['status'] for item in result['checks']}, {'PASS'})
+        finding = next(item for item in result['findings'] if item['code'] == 'GRACE_CONTRACT_FAILED')
+        self.assertEqual(finding['where']['contract'], 'C-001')
+        self.assertEqual(finding['where']['check'], 'e2e_checkout')
+
+    def test_scenario_missing_required_event_contract_fails(self):
+        self.write_e2e_script(include_computed=False)
+        self.commit()
+        result = self.run_verify('missing-event')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_CONTRACT_FAILED')
+        self.assertEqual({item['status'] for item in result['checks']}, {'PASS'})
+
+    def test_scenario_log_missing_classifier_invalid(self):
+        self.write_e2e_script(classifiers={
+            'domain': 'billing', 'aggregate': 'checkout', 'action': 'computed'})
+        self.commit()
+        result = self.run_verify('missing-classifier')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_LOG_INVALID')
+        self.assertEqual({item['status'] for item in result['checks']}, {'PASS'})
+
+    def test_scenario_log_classifier_event_mismatch_invalid(self):
+        self.write_e2e_script(classifiers={
+            'domain': 'shipping', 'aggregate': 'checkout',
+            'action': 'computed', 'outcome': 'success'})
+        self.commit()
+        result = self.run_verify('classifier-mismatch')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_LOG_INVALID')
+        self.assertEqual({item['status'] for item in result['checks']}, {'PASS'})
+
+    def test_scenario_log_skipped_when_check_fails(self):
+        (self.root / 'scripts' / 'e2e_checkout.py').write_text(
+            'print("not json")\nraise SystemExit(1)\n')
+        self.commit()
+        result = self.run_verify('failed-check')
+        self.assertEqual(result['status'], 'FAIL')
+        self.assertNotIn('GRACE_LOG_INVALID', {item['code'] for item in result['findings']})
+
+    def test_broken_scenario_contract_link_blocks(self):
+        scenarios = self.root / '.agents' / 'grace' / 'scenarios.json'
+        data = json.loads(scenarios.read_text())
+        data['scenarios'][0]['contracts'] = ['C-999']
+        scenarios.write_text(json.dumps(data))
+        self.refresh_base()
+        self.assertIn('GRACE_GRAPH_INVALID', {item.code for item in grace.check(self.root, self.policy_path)})
+        result = self.run_verify('broken-scenario')
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertEqual(result['reason'], 'GRACE_GRAPH_INVALID')
 
     def test_context_write_preserves_user_content_and_is_idempotent(self):
         context_path = self.root / 'src' / 'AGENTS.md'

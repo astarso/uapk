@@ -9,7 +9,7 @@
 - [x] Slice 1 — tracer bullet: trusted model loader, module header parser, light graph/check, optional static gate in verify
 - [x] Slice 2 — context projection: rendered managed AGENTS.md blocks, context check/write CLI, stale/missing gates
 - [x] Slice 3 — structured logs: JSONL envelope/classifier validation, semantic assertions, logs CLI and summary
-- [ ] Slice 4 — scenario runtime: scenario/contract links and log/contract validation after verify checks
+- [x] Slice 4 — scenario runtime: scenario/contract links and log/contract validation after verify checks
 - [ ] Slice 5 — trusted digest and replay/measure integration: effective runner hash, replay semantics, stale evidence
 - [ ] Slice 6 — profiles and coverage: light/standard/strict completeness, prototype/anchor checks, graph lint outcomes
 - [ ] Slice 7 — trace and distribution: graph/trace CLI, grace-trace.json, docs/examples/ADR/installer/manifest/tests

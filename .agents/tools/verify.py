@@ -352,6 +352,9 @@ def run(root, policy_path, profile, base, output, *, plan_path=None, task_id=Non
                         report['checks'].append(result)
                         for rid in item['requirements']:
                             records.append(evidence.build_record(rid, item, result, hashes))
+                        if grace is not None:
+                            gate_findings.extend(grace_model.validate_scenario_result(
+                                grace, item['id'], output, result))
                         if not inputs_unchanged():
                             report['reason'] = 'VERIFICATION_INPUT_CHANGED'
                             break

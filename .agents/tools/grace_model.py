@@ -379,3 +379,35 @@ def check_static(root, policy, model):
     findings.extend(grace_context.validate_context(root, model.config.context_filename,
                                                    model.config.rigor, modules, graph))
     return findings, modules, graph
+
+
+def validate_scenario_result(model, check_id, output, result):
+    if result.get('status') != 'PASS':
+        return []
+    scenarios = [scenario for scenario in sorted(model.scenarios.values(), key=lambda item: item.id)
+                 if scenario.check == check_id]
+    if not scenarios:
+        return []
+    log_name = result.get('log')
+    if not isinstance(log_name, str) or not literal_path(log_name):
+        return [Finding('GRACE_LOG_INVALID', f'{check_id}: invalid captured log name',
+                        {'check': check_id})]
+    events, findings = grace_logs.parse_log_file(Path(output) / text_path(log_name),
+                                                 model.log_schema, label=log_name)
+    if findings:
+        return findings
+    seen = set()
+    for scenario in scenarios:
+        for contract_id in scenario.contracts:
+            if contract_id in seen:
+                continue
+            seen.add(contract_id)
+            contract = model.contracts.get(contract_id)
+            if contract is None:
+                findings.append(Finding('GRACE_GRAPH_INVALID',
+                                        f'Unknown contract {contract_id} on scenario {scenario.id}',
+                                        {'scenario': scenario.id, 'contract': contract_id}))
+                continue
+            findings.extend(grace_logs.evaluate_assertions(
+                contract.requirement, contract.id, contract.assertions, events, check_id))
+    return findings
