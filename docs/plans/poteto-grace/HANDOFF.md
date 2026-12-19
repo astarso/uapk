@@ -16,23 +16,24 @@
   `verify.py run`; `measure`, `replay`, and `review` subcommands; docs,
   examples, installer, checksum manifest, and ADR-0001.
 - Independent review remediation: three independent reviewers rejected the
-  first implementation; findings were fixed in `a2d1ac5` and `c086ecb`
-  (evidence/measurement schema consistency and check binding, malformed input
-  and overflow handling, SHA-256 Git repositories, bench/playbook/worktree
-  integrity rechecks, trusted `excluded_paths`, full-report review, review
-  output and API guards, symlinked temp/parent paths, gitlink staging,
+  first implementation and re-reviewed through several rounds; findings were
+  fixed in `a2d1ac5`, `c086ecb`, and `586c17a` (evidence/measurement schema
+  consistency and check binding, malformed input and overflow handling,
+  SHA-256 Git repositories, bench/playbook/worktree integrity rechecks,
+  schema-validated tracked `excluded_paths`, full-report/review check schema,
+  review output and API guards, symlinked temp/parent paths, gitlink staging,
   submodules, mode/type code hash, docs/examples/tests).
-- Remaining work: final independent re-review and acceptance by a separate
-  reviewer; no implementation work is pending.
+- Remaining work: final confirmation of the last minor-fix commit `586c17a`
+  and owner-authorized merge; no implementation work is pending.
 
 ## Repository state
 
 - Working directory: `/home/astarso/Документы/kit/uapk-main`.
 - Branch: `feat/poteto-grace`.
-- Implementation commit: `c086ecb` (`Fix SHA-256 repositories, huge integers,
-  and excluded path trust`).
-- Earlier implementation commits: `a2d1ac5`, `c58034b`, `ac8a3cb`, `8c6d3d7`,
-  `c8fd93d`, `8b1003c`, `590bd92`, `04328e9`.
+- Implementation commit: `586c17a` (`Close final review minor findings and
+  tighten blob and report validation`).
+- Earlier implementation commits: `c086ecb`, `a2d1ac5`, `c58034b`, `ac8a3cb`,
+  `8c6d3d7`, `c8fd93d`, `8b1003c`, `590bd92`, `04328e9`.
 - Initial `main` commit: `7393927` (`Initial snapshot of the project`).
 - No remote is configured; nothing was pushed or published.
 - Uncommitted changes: none at the time of this handoff; this file update is
@@ -42,19 +43,20 @@
 ## Resuming work
 
 - Requirements: Python 3.10+ and Git, standard library only.
-- Verification commands and actual results on commit `c086ecb`:
-  - `python3 -B -m unittest` -> 199 tests ran, OK (30.078 s).
+- Verification commands and actual results on commit `586c17a`:
+  - `python3 -B -m unittest` -> 202 tests ran, OK (31.009 s).
   - `python3 -B .agents/tools/adr.py check` -> `Structure OK for 1 decisions.
     Facts and implementation remain unverified.`
   - `sha256sum -c SHA256SUMS.txt --quiet` -> OK.
   - `python3 -B .agents/tools/verify.py validate` on the repository's draft
     policy -> exit 2 with `Valid structure. State: draft` (expected for draft).
 - Skipped/pending checks: no CI was run (CI not configured; local only).
-  Independent acceptance is pending the reviewers' final re-review and must not
-  be marked accepted by the implementing agent. ADR-0001 is `accepted` as an
-  owner-approved decision with `Implementation: IMPLEMENTED`, not `VERIFIED`.
-- Next step: the independent reviewers re-check `c086ecb` (and the docs-only
-  handoff commit) against their prior findings, rerun the test suite, and issue
-  an accepted or rejected decision bound to the evidence (via `verify.py
-  review` when a `PASS` report is available). Merge to `main` only after
+  Independent reviewers' latest verdicts on `c086ecb` were ACCEPT (docs) and
+  ACCEPT WITH MINOR ISSUES (requirements, adversarial); the remaining minor
+  findings were fixed in `586c17a` and await final confirmation. Acceptance
+  must not be marked accepted by the implementing agent. ADR-0001 is
+  `accepted` as an owner-approved decision with `Implementation: IMPLEMENTED`,
+  not `VERIFIED`.
+- Next step: reviewers confirm `586c17a` (and the docs-only handoff commit)
+  and issue the independent acceptance decision; merge to `main` only after
   independent acceptance and owner authorization.
