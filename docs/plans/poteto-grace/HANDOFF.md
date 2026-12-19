@@ -26,8 +26,11 @@
   C locale, restrictive stdout encoding could turn successful install/run into
   exit 2, the iterative acceptance-key scan allocated per-child paths, the
   playbook loader let deep-JSON `RecursionError` escape, and minor docs/test
-  gaps remained. Remediation commits `5c32943`, `95c5545`, and `199827b` have
-  been applied on branch `fix/audit-round2` and are awaiting fresh independent
+  gaps remained. Re-audit of `199827b` found that the acceptance-key iterator
+  stack retained cumulative path strings (deep-chain memory amplification) and
+  that `adr.py` wrote bytecode in installed projects when run without `-B`.
+  Remediation commits `5c32943`, `95c5545`, `199827b`, and `7c0b9ca` have been
+  applied on branch `fix/audit-round2` and are awaiting fresh independent
   confirmation; no acceptance is claimed yet.
 
 ## Repository state
@@ -35,10 +38,10 @@
 - Working directory: `/home/astarso/Документы/kit/uapk-main`.
 - Working branch: `fix/audit-round2`; `main` remains at `cb9393e` until the
   remediation passes independent review and is merged.
-- Remediation implementation commit: `199827b` (`Remediate final re-audit
-  findings and tighten provenance checks`); earlier remediation commits:
-  `95c5545` and `5c32943`; acceptance-record updates are docs-only commits
-  after `199827b`.
+- Remediation implementation commit: `7c0b9ca` (`Fix deep acceptance-scan path
+  memory and adr CLI bytecode writes`); earlier remediation commits:
+  `199827b`, `95c5545`, and `5c32943`; acceptance-record updates are docs-only
+  commits after `7c0b9ca`.
 - Initial `main` baseline: `7393927` (`Initial snapshot of the project`).
 - No remote is configured; nothing was pushed or published.
 - Worktree: clean after the remediation commit(s).
@@ -47,8 +50,8 @@
 ## Resuming work
 
 - Requirements: Python 3.10+ and Git, standard library only.
-- Verification on commit `199827b`: `python3 -B -m unittest` -> 233 tests OK
-  (39.118 s); `sha256sum -c SHA256SUMS.txt --quiet` -> OK; `adr.py check` ->
+- Verification on commit `7c0b9ca`: `python3 -B -m unittest` -> 234 tests OK
+  (39.121 s); `sha256sum -c SHA256SUMS.txt --quiet` -> OK; `adr.py check` ->
   structure OK; `verify.py validate` on the repository draft -> exit 2 with
   `Valid structure. State: draft`.
 - Pending: fresh independent reviewers must confirm the remediation commit with
