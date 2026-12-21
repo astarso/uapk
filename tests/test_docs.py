@@ -115,18 +115,44 @@ class DocsTests(unittest.TestCase):
         install = (ROOT / 'INSTALL.md').read_text(encoding='utf-8')
         agents = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
         guide = (ROOT / '.agents/guides/grace.md').read_text(encoding='utf-8')
-        self.assertIn('GRACE is optional and off by default', english)
-        self.assertIn('GRACE опционален и по умолчанию выключен', russian)
-        self.assertIn('There is no separate enable flag', english)
-        self.assertIn('Отдельного флага включения нет', russian)
-        self.assertIn('GRACE is opt-in and is not enabled by installation', install)
-        self.assertIn('No GRACE configuration found', install)
-        self.assertIn('GRACE is opt-in', agents)
-        self.assertIn('GRACE is opt-in and is not enabled by installing the KIT', guide)
-        for text, phrase in ((english, 'GRACE state separately'),
-                             (russian, 'состояние GRACE'),
-                             (install, 'list GRACE separately')):
+
+        def section(text, heading, next_heading):
+            start = text.index(heading)
+            end = text.index(next_heading, start)
+            return text[start:end]
+
+        for text, prompt in (
+            (section(english, '### Option 1: Install with your AI agent',
+                     '### What to expect after agent-assisted installation'),
+             'GRACE is optional and off by default'),
+            (section(russian, '### Вариант 1. Установка через вашего ИИ-агента',
+                     '### Что должно произойти после установки через ИИ'),
+             'GRACE необязателен и по умолчанию отключён'),
+        ):
+            self.assertIn(prompt, text)
+            self.assertIn('.agents/grace/', text)
+            self.assertIn('verification.json', text)
+        for text, heading, next_heading, phrase in (
+            (english, '### Option 2: Manual installation',
+             '## Which instructions should you use, and when?',
+             'Installing the KIT does not turn GRACE on'),
+            (russian, '### Вариант 2. Ручная установка',
+             '## Какую инструкцию использовать и когда',
+             'Установка KIT не включает GRACE'),
+        ):
+            option = section(text, heading, next_heading)
+            self.assertIn('GRACE', option)
+            for needle in ('.agents/grace/', '.agents/guides/grace.md',
+                           '.agents/examples/grace/', 'light', 'standard', 'strict',
+                           'grace.py check', 'context --write',
+                           'verify.py run --profile full'):
+                self.assertIn(needle, option)
             self.assertIn(phrase, text)
+        self.assertIn('Installing the KIT does not enable GRACE', install)
+        self.assertIn('No GRACE configuration found', install)
+        self.assertIn('report GRACE separately', install)
+        self.assertIn('GRACE is optional and works only', agents)
+        self.assertIn('GRACE is optional and does not run unless', guide)
 
     def test_grace_examples_validate_structurally(self):
         with tempfile.TemporaryDirectory() as tmp:

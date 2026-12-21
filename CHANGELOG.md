@@ -7,7 +7,7 @@
 - `verify.py run` enforces real-diff scope against task `writes`, required playbook evidence (including the bug-fix failing-commit chain), drift classes `STALE_EVIDENCE`, `ORPHANED_EVIDENCE`, and `UNPROVED_REQUIREMENT`, and rejects `acceptance`/`accepted` in agent-controlled inputs.
 - Added `verify.py measure` for checker measurement on clean and mutant trees (`KILLED`, `SURVIVED`, `INVALID`) with a `full`-profile measure gate, `verify.py replay` for consistency checks, and `verify.py review` for separate reviewer decision artifacts bound to a `PASS` report.
 - Both installation prompts now require a ZIP inspection before extraction and restrict installation to the supplied target. Existing decision registries remain read-only.
-- Installation documentation now states explicitly that GRACE is opt-in: a plain installation leaves `.agents/grace/` absent, reports the policy and GRACE states separately, and enables GRACE automatically only when the project adds the tracked model.
+- Installation documentation now explains the GRACE opt-in in both English and Russian, for agent-assisted and manual installation: a plain installation leaves `.agents/grace/` absent, reports the policy and GRACE states separately, and enables GRACE automatically only when the project adds the tracked model.
 - Bug fixes require evidence from the failing and passing test runs. Reports distinguish test results from independent acceptance and permission to merge.
 - The installation guide, engineering instructions, templates, examples, and command-line messages now use English. Both README editions remain available.
 - The ADR validator expects English field names and section headings. Use a single hyphen (`-`) for an empty reference.
