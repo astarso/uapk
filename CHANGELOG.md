@@ -2,18 +2,28 @@
 
 ## Unreleased
 
-- Verification policy version 2 requires playbook-routed workplan tasks, a check `evidence_kind`, and machine evidence gates; policy version 1 is rejected with an explicit migration message.
-- Added JSON playbooks for `bug-fix`, `feature`, and `refactoring`, six engineering principles, and the playbook/evidence guide.
-- `verify.py run` enforces real-diff scope against task `writes`, required playbook evidence (including the bug-fix failing-commit chain), drift classes `STALE_EVIDENCE`, `ORPHANED_EVIDENCE`, and `UNPROVED_REQUIREMENT`, and rejects `acceptance`/`accepted` in agent-controlled inputs.
-- Added `verify.py measure` for checker measurement on clean and mutant trees (`KILLED`, `SURVIVED`, `INVALID`) with a `full`-profile measure gate, `verify.py replay` for consistency checks, and `verify.py review` for separate reviewer decision artifacts bound to a `PASS` report.
-- Both installation prompts now require a ZIP inspection before extraction and restrict installation to the supplied target. Existing decision registries remain read-only.
-- Installation documentation now explains the GRACE opt-in in both English and Russian, for agent-assisted and manual installation: a plain installation leaves `.agents/grace/` absent, reports the policy and GRACE states separately, and enables GRACE automatically only when the project adds the tracked model.
-- Bug fixes require evidence from the failing and passing test runs. Reports distinguish test results from independent acceptance and permission to merge.
-- The installation guide, engineering instructions, templates, examples, and command-line messages now use English. Both README editions remain available.
-- The ADR validator expects English field names and section headings. Use a single hyphen (`-`) for an empty reference.
-- The distribution manifest includes `LICENSE`; it is verified as a distribution file and is not copied into installed projects.
-- Added the optional GRACE model under `.agents/grace/` and `grace.py` CLI for requirement graphs, XML module headers, generated per-directory `AGENTS.md` context, structured JSONL logs with classifiers, semantic contracts, end-to-end scenarios, and `light`/`standard`/`strict` rigor profiles.
-- `verify.py run` validates optional GRACE static and scenario gates, writes `grace-trace.json`, and binds trusted GRACE files into the effective `runner_sha256`; `verify.py replay` and `measure.py` use the same trusted digest and replay revalidates scenario logs and contracts. Base policy v2 behavior is unchanged without the grace directory.
+### Verification policy v2
+
+- Verification policy version 2 requires playbook-routed workplan tasks, an `evidence_kind` on every check, and machine evidence gates; policy version 1 is rejected with an explicit migration message.
+- Added JSON playbooks for `bug-fix`, `feature`, and `refactoring`, six engineering principles, and the playbook and evidence guides.
+- `verify.py run` checks real diff scope against task `writes`, enforces playbook evidence rules (including the bug-fix failing-commit chain), reports `STALE_EVIDENCE`, `ORPHANED_EVIDENCE`, and `UNPROVED_REQUIREMENT`, and rejects `acceptance` and `accepted` fields in agent-controlled inputs.
+- Added `verify.py measure` for clean and mutant checks (`KILLED`, `SURVIVED`, `INVALID`) with the `full`-profile measure gate, `verify.py replay` for consistency checks, and `verify.py review` for separate reviewer decisions bound to a `PASS` report.
+- Bug fixes require failure and passing evidence from the same regression check. Reports keep test results, independent acceptance, and permission to merge separate.
+
+### GRACE extension
+
+- Added the optional GRACE model under `.agents/grace/` and the `grace.py` CLI for requirement graphs, XML module headers, generated per-directory `AGENTS.md` context, structured JSONL logs with classifiers, semantic contracts, end-to-end scenarios, and `light`, `standard`, and `strict` rigor profiles.
+- `verify.py run` validates GRACE static gates and scenario logs and contracts, writes `grace-trace.json`, and binds trusted GRACE files into the effective `runner_sha256`; `verify.py replay` and `measure.py` use the same digest, and replay revalidates scenario semantics. Base policy v2 behavior stays unchanged when `.agents/grace/` is absent.
+- Hardened GRACE artifact publication and cleanup: evidence, trace, and report are published atomically; replaced, read-only, or symlinked output paths are handled without following symlinks or deleting files in unrelated directories.
+- Added `grace.py check`, `context`, `graph`, and `logs` commands, examples, and the GRACE guide. Independent acceptance records are kept in ADR-0002 and the plan documents.
+
+### Installation and documentation
+
+- Installation prompts require ZIP inspection before extraction, workspace isolation, branch preservation, and writes restricted to the supplied target. Existing decision registries remain read-only.
+- Installation documentation explains that GRACE is optional in both English and Russian, for agent-assisted and manual installation: a plain installation leaves `.agents/grace/` absent, reports policy and GRACE states separately, and activates GRACE only when the project adds its tracked model. Manual setup steps cover the same workflow.
+- The installation guide, engineering instructions, templates, examples, and command-line messages are in English. `README.md` and `README.ru.md` remain available in both languages and stay in parity.
+- The ADR validator expects English field names and section headings. Use a single hyphen (`-`) for an empty reference. Independent acceptance records for the playbooks/evidence work and GRACE extension are stored in the plan documents and referenced by ADR-0001 and ADR-0002.
+- The distribution manifest covers `LICENSE`; it is verified as a distribution file and is not copied into installed projects.
 
 ## V1.1.0
 
