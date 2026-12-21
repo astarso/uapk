@@ -1,18 +1,18 @@
 # Independent acceptance record
 
 - Feature: `poteto-grace` (playbooks, evidence gates, measure, replay, review)
-- Accepted code revision: `7c0b9ca0c32dcb2025a1568f427179cf652285ab`
+- Accepted code revision: `2dec63560ae2cd180d1123e33ad2fa67c4caa4a09cbf09c57360060d68f0a928`
   (`Fix deep acceptance-scan path memory and adr CLI bytecode writes`)
-- Branch: `fix/audit-round2` (based on main `cb9393e`; acceptance-record updates
+- Branch: `fix/audit-round2` (based on main `c9fed48d8a28`; acceptance-record updates
   are docs-only commits after the accepted code revision)
-- Prior accepted code revision: `fed772a` (revoked by fresh audit round 2)
+- Prior accepted code revision: `db4ec46fc435` (revoked by fresh audit round 2)
 - Status: **ACCEPTED — zero remaining findings**
 
 ## Acceptance history
 
 The first implementation round was reviewed and accepted by three independent
-reviewer sessions on `fed772a`; that acceptance was recorded here and later in
-the handoff. A fresh independent audit of `cb9393e` was then requested with
+reviewer sessions on `db4ec46fc435`; that acceptance was recorded here and later in
+the handoff. A fresh independent audit of `c9fed48d8a28` was then requested with
 three new reviewer sessions instructed not to trust previous acceptance
 records. All three fresh auditors returned REJECT and found real defects, so
 that prior acceptance was revoked.
@@ -50,7 +50,7 @@ Fresh audit round 2 and three remediation rounds found and fixed:
 
 Three independent reviewer sessions (requirements, adversarial code/security,
 and documentation/installation) re-audited accepted code revision
-`7c0b9ca0c32dcb2025a1568f427179cf652285ab` with docs interim `5246c4a` and all
+`2dec63560ae2cd180d1123e33ad2fa67c4caa4a09cbf09c57360060d68f0a928` with docs interim `c1771e12b392` and all
 returned **ACCEPT** with **zero remaining findings at any severity**:
 
 - Requirements reviewer: confirmed all prior findings fixed, measurement
@@ -83,6 +83,7 @@ returned **ACCEPT** with **zero remaining findings at any severity**:
 - Python 3.10 syntax compatibility, standard-library-only imports, and no
   network use were independently checked.
 
-No remote is configured; nothing was pushed or published. Local `main` is
-fast-forwarded to the acceptance-record commit on `fix/audit-round2` after
-final verification.
+The work was later published at [astarso/uapk](https://github.com/astarso/uapk).
+The commit identifiers in this record refer to the published SHA-256
+repository history, imported in the same order with the original messages
+and authors.

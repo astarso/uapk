@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-19
 - Implementation: VERIFIED
-- Verified SHA: dc8f4347791ede33e14471c57d4bcae8e8fc5fa6
+- Verified SHA: 07710c78d0902da203a8d74bd0ab54d65b3bd5c9e5affe485f4c1a0815be2951
 - Evidence: docs/plans/grace7-flex/ACCEPTANCE.md
 - Owner: Project owner
 - Approval: Approved by the project owner at software-factory Gates 1-4 on 2026-12-19
@@ -77,7 +77,7 @@ violations, and guarded artifact publication/cleanup. The
 implementation and test plan. Three independent reviewer sessions
 (requirements, adversarial security, and documentation/installation) returned
 ACCEPT with zero remaining findings at any severity on accepted code revision
-`13f789b8a8d13335194fba7e55fa0422681f7a13`; the final verification suite is
+`2e520629c219d5586514d8bd4d32158801c727d805577b11817ab3a12b871c5f`; the final verification suite is
 302 tests OK with checksum, ADR structure, and draft validation checks
 passing. The `Verified SHA` above is the docs-only acceptance-record commit
 carrying [ACCEPTANCE.md](../plans/grace7-flex/ACCEPTANCE.md) on top of that

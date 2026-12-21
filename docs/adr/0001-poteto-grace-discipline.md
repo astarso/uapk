@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-19
 - Implementation: VERIFIED
-- Verified SHA: 7c0b9ca0c32dcb2025a1568f427179cf652285ab
+- Verified SHA: 2dec63560ae2cd180d1123e33ad2fa67c4caa4a09cbf09c57360060d68f0a928
 - Evidence: docs/plans/poteto-grace/ACCEPTANCE.md
 - Owner: Project owner
 - Approval: Approved by the project owner at architecture and program-design gates on 2026-12-19
@@ -31,7 +31,7 @@ Machine requirements now need fresh evidence tied to the actual run, and agents 
 
 ## Verification and implementation
 
-The implementation adds `kit_common.py`, `playbooks.py`, `evidence.py`, `measure.py`, and `replay.py`, extends `verify.py` and `workplan.py`, and updates the installer and checksum manifest. Regression tests cover policy v1 rejection, scope violations, stale/orphan/unproved evidence, missing observation/defeater, self-acceptance keys, playbook rules including the bug-fix ancestor chain, measure outcomes, replay mismatches, reviewer decision binding, measurement generation tree-digest provenance, locale/encoding handling, deep JSON/acceptance-scan bounds, and bytecode-free CLI execution. A fresh independent audit revoked the earlier acceptance and identified remaining defects; remediation on branch `fix/audit-round2` resolved all findings, and three independent reviewer sessions confirmed code revision `7c0b9ca0c32dcb2025a1568f427179cf652285ab` with ACCEPT and zero remaining findings at any severity. Reviewer verdicts and verification results (234 tests OK; checksum, ADR structure, draft validation) are recorded in [ACCEPTANCE.md](../plans/poteto-grace/ACCEPTANCE.md).
+The implementation adds `kit_common.py`, `playbooks.py`, `evidence.py`, `measure.py`, and `replay.py`, extends `verify.py` and `workplan.py`, and updates the installer and checksum manifest. Regression tests cover policy v1 rejection, scope violations, stale/orphan/unproved evidence, missing observation/defeater, self-acceptance keys, playbook rules including the bug-fix ancestor chain, measure outcomes, replay mismatches, reviewer decision binding, measurement generation tree-digest provenance, locale/encoding handling, deep JSON/acceptance-scan bounds, and bytecode-free CLI execution. A fresh independent audit revoked the earlier acceptance and identified remaining defects; remediation on branch `fix/audit-round2` resolved all findings, and three independent reviewer sessions confirmed code revision `2dec63560ae2cd180d1123e33ad2fa67c4caa4a09cbf09c57360060d68f0a928` with ACCEPT and zero remaining findings at any severity. Reviewer verdicts and verification results (234 tests OK; checksum, ADR structure, draft validation) are recorded in [ACCEPTANCE.md](../plans/poteto-grace/ACCEPTANCE.md).
 
 ## Sources and references
 

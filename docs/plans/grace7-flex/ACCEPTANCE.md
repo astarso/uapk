@@ -2,10 +2,10 @@
 
 - Feature: `grace7-flex` (optional GRACE-7-class requirement, context, log,
   scenario, trace, and verification extension)
-- Accepted code revision: `13f789b8a8d13335194fba7e55fa0422681f7a13`
+- Accepted code revision: `2e520629c219d5586514d8bd4d32158801c727d805577b11817ab3a12b871c5f`
   (`Refuse symlinked output ancestors during GRACE cleanup`)
 - Branch: `feat/grace7-flex`, based on local `main`
-  `487c8f00c82475883709a368493ec151e45b207e`; acceptance-record updates are
+  `7e95c2e67772d741d26c08cab7b06045bcc089dc3a54fcd6ad253c885cd1d1fd`; acceptance-record updates are
   docs-only commits after the accepted code revision.
 - Status: **ACCEPTED — zero remaining findings at any severity**
 
@@ -40,7 +40,7 @@ were fixed before the next audit, covering:
 
 Final independent confirmation was obtained from three separate reviewer
 sessions on accepted code revision
-`13f789b8a8d13335194fba7e55fa0422681f7a13`; all three returned **ACCEPT** with
+`2e520629c219d5586514d8bd4d32158801c727d805577b11817ab3a12b871c5f`; all three returned **ACCEPT** with
 zero remaining findings at any severity:
 
 - Requirements reviewer: confirmed clean light/standard/strict flows, trace,
@@ -70,8 +70,9 @@ zero remaining findings at any severity:
   context, strict document source, and unlinked requirement blocked with the
   expected GRACE codes.
 
-No remote is configured; nothing was pushed or published. Local `main` is
-fast-forwarded to the acceptance-record commit on `feat/grace7-flex` after
-final verification. ADR-0002 records its `Verified SHA` as the docs-only
+The work was later published at [astarso/uapk](https://github.com/astarso/uapk).
+The commit identifiers in this record refer to the published SHA-256
+repository history, imported in the same order with the original messages
+and authors. ADR-0002 records its `Verified SHA` as the docs-only
 acceptance-record commit that carries this file on top of the accepted code
 revision above; its code/test tree is identical to the accepted revision.
