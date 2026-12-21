@@ -109,6 +109,25 @@ class DocsTests(unittest.TestCase):
         self.assertIn('context documents', guide)
         self.assertIn('context documents', architecture)
 
+    def test_grace_opt_in_install_documented(self):
+        english = (ROOT / 'README.md').read_text(encoding='utf-8')
+        russian = (ROOT / 'README.ru.md').read_text(encoding='utf-8')
+        install = (ROOT / 'INSTALL.md').read_text(encoding='utf-8')
+        agents = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
+        guide = (ROOT / '.agents/guides/grace.md').read_text(encoding='utf-8')
+        self.assertIn('GRACE is optional and off by default', english)
+        self.assertIn('GRACE опционален и по умолчанию выключен', russian)
+        self.assertIn('There is no separate enable flag', english)
+        self.assertIn('Отдельного флага включения нет', russian)
+        self.assertIn('GRACE is opt-in and is not enabled by installation', install)
+        self.assertIn('No GRACE configuration found', install)
+        self.assertIn('GRACE is opt-in', agents)
+        self.assertIn('GRACE is opt-in and is not enabled by installing the KIT', guide)
+        for text, phrase in ((english, 'GRACE state separately'),
+                             (russian, 'состояние GRACE'),
+                             (install, 'list GRACE separately')):
+            self.assertIn(phrase, text)
+
     def test_grace_examples_validate_structurally(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

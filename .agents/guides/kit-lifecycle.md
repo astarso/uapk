@@ -7,6 +7,7 @@ Use this guide **after installation** to configure, update, repair, or remove th
 - Confirm that the agent can read the root `AGENTS.md`. Check instructions in the task directory as well.
 - Link requirements and owner decisions in the [project profile](../PROJECT.md). Start with the information the first task depends on.
 - Before automating acceptance, configure [verification](verification.md) and agree on who reviews changes to rules, tests, and commands. Preserve the active policy across agents and sessions.
+- GRACE is optional and active only when `.agents/grace/` exists. Enable or disable it explicitly with owner approval by maintaining that tracked model; follow the [GRACE guide](grace.md) and never copy the fictional example model unchanged.
 
 ## Interrupted installation
 

@@ -115,10 +115,14 @@ If verification is impossible, stop. Extract into a new subdirectory of the priv
 Read INSTALL.md from the distribution and follow its installation protocol. Leave existing decision registries read-only.
 Preserve existing instructions, settings, and my changes.
 Verify the result and report the installation status, any conflicts, and remaining configuration work.
+GRACE is optional and off by default: do not create `.agents/grace/` unless my message explicitly asks you to configure GRACE.
+In the final report, state `verification.json` as `draft` or `configured`, and state that GRACE is not configured or configured with its selected rigor profile.
 Do not begin application development, push changes, or merge anything.
 ```
 
 [INSTALL.md](INSTALL.md) is the sole entry point for initial installation. The agent determines the appropriate installation scenario, runs a preflight check, transfers the files, examines your project, fills in the profile using confirmed information, and verifies the result. If conflicting rules require your decision, it reports the conflict instead of overwriting existing instructions.
+
+**Optional GRACE is not enabled by installation; it is an explicit project setup.** A plain installation does not create `.agents/grace/`, so the project uses base verification policy v2 only and `python3 .agents/tools/grace.py check` reports that no GRACE configuration was found with exit code `2`. This is intentional: GRACE requires project-specific requirements, module headers, structured log schemas, semantic contracts, and scenario checks that cannot be invented for your project. If you want GRACE, ask your agent to configure it separately according to `.agents/guides/grace.md`, choose `light`, `standard`, or `strict` rigor with the project owner, and verify it with `python3 .agents/tools/grace.py check`. Once `.agents/grace/` exists beside `verification.json`, GRACE is active automatically in `verify.py run`, `verify.py replay`, and `verify.py measure`; there is no separate enable switch. Never copy example identifiers or the fictional checkout model into a real project unchanged.
 
 If you are starting a new project, specify the path to its future directory. The installer can create that directory, but it does not initialize Git or generate an application. If you have an existing project, the agent must preserve its rules, README, tests, architecture records, and unfinished changes.
 
@@ -128,7 +132,7 @@ If you are starting a new project, specify the path to its future directory. The
 
 The agent reports one of four statuses: `INSTALLED` (installed and verified), `ALREADY_INSTALLED` (already present; no repeat installation), `BLOCKED` (installation not completed; no changes made), or `PARTIAL` (some changes made; installation not completed). Its report should include actual paths, changes, verification results, and unresolved questions.
 
-A newly installed verification policy may remain in the `draft` state. This is normal and does not indicate a KIT defect. Installing UAPK is not the same as configuring or successfully running your application tests.
+A newly installed verification policy remains in `draft` unless you separately requested configuration, and GRACE is not configured unless you explicitly asked for it: the `.agents/grace/` directory is absent. Both are normal defaults, not KIT defects. The agent's report must state the policy state (`draft` or `configured`) and the GRACE state separately (`not configured` or `configured` with rigor `light`, `standard`, or `strict`). Installing UAPK is not the same as configuring project commands, enabling GRACE, or successfully running your application tests.
 
 ### Option 2: Manual installation
 
@@ -152,6 +156,8 @@ If your project already has a decision registry or does not need one, add `--no-
 If a path conflict is detected, the installer exits with code `2` without overwriting files. If `AGENTS.md` or `.agents/` already exists, follow the integration procedure in [INSTALL.md](INSTALL.md): install the KIT into an empty temporary directory, compare the files, and reconcile the rules while preserving the project's requirements. Do not delete files to bypass the installer's refusal.
 
 After copying the files, complete the initial configuration and checks described in sections 3 and 4 of [INSTALL.md](INSTALL.md). You will not need that file for ordinary development tasks afterward.
+
+Manual installation follows the same rule: the installed policy is `draft` and GRACE is not configured because `.agents/grace/` is absent. The installer copies GRACE tools, the guide, and examples, but it never installs an active GRACE model or turns GRACE on for you. To enable it, follow `.agents/guides/grace.md` and commit the project-specific `.agents/grace/` model, module headers, and generated context.
 
 ## Which instructions should you use, and when?
 
@@ -201,9 +207,10 @@ For instructions on running checks against a specific commit, pass `--base`, `--
 
 ## GRACE model
 
-For projects that need requirement traceability, generated agent context, structured logs, semantic contracts, and end-to-end scenarios, the optional [GRACE extension](.agents/guides/grace.md) adds an opt-in `.agents/grace/` model with `light`, `standard`, and `strict` profiles. Base policy v2 works unchanged without it.
+For projects that need requirement traceability, generated agent context, structured logs, semantic contracts, and end-to-end scenarios, the optional [GRACE extension](.agents/guides/grace.md) adds an opt-in `.agents/grace/` model with `light`, `standard`, and `strict` profiles. There is no separate enable flag: GRACE is off when `.agents/grace/` is absent, and once that directory exists beside `verification.json` it is always active in `grace.py check`, `verify.py run`, `verify.py replay`, and `verify.py measure`. A plain installation never creates it because requirements, module headers, log schemas, contracts, and scenarios must describe the real project rather than example data. Track the model, module headers, and generated context in Git as part of the trusted baseline. Base policy v2 works unchanged without `.agents/grace/`.
 
 ```sh
+python3 .agents/tools/grace.py check
 python3 .agents/tools/grace.py context --write
 python3 .agents/tools/grace.py graph --format markdown
 python3 .agents/tools/grace.py logs summarize --file events.jsonl

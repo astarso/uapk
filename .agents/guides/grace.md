@@ -7,6 +7,15 @@ base behavior of `verify.py` unless `.agents/grace/` exists next to the
 trusted policy. See [verification](verification.md) and
 [playbooks and evidence](playbooks.md) for the base gates.
 
+GRACE is opt-in and is not enabled by installing the KIT. A plain installation
+never creates `.agents/grace/`; base policy v2 then works unchanged and
+`grace.py check` reports missing configuration with exit code 2. There is no
+separate enable flag: once `.agents/grace/` exists beside `verification.json`,
+`verify.py run`, `verify.py replay`, and `verify.py measure` load it
+automatically. Ask the project owner before creating the model, choose the
+rigor profile together, and adapt the project-specific model instead of
+copying example identifiers unchanged.
+
 ## Configuration files
 
 Place trusted files in `.agents/grace/` beside `verification.json`. JSON

@@ -61,7 +61,9 @@ After copying files, read the **target project's** `AGENTS.md`. Update `.agents/
 - If you used `--no-adr`, preserve the existing registry and specify its actual path in the profile and policy's `protected_paths`. If the owner declined a registry, record that decision and omit the path. Preserve the mandatory `AGENTS.md` and `.agents` entries and all other active protected paths. On a clean installation, remove the sample `docs/adr` entry from the draft policy if that path is absent and unused. Obtain separate approval for changes to an active policy.
 - For installation alone, leave the new policy in `draft` with empty `requirements` and `checks`. The installed template uses verification policy version 2; version 1 is rejected by `verify.py` and must be migrated as described in `.agents/guides/verification.md`. Keep the installed `.agents/playbooks` directory and any bench files referenced by a policy intact as trusted policy inputs. Adjust `protected_paths` as described above. A passing test suite alone provides no evidence that it covers a particular requirement. Follow `.agents/guides/verification.md` within your authority using actual requirements and commands. Never switch to `configured` just to get a passing result. Preserve existing policies.
 - If the user requested installation alone, stop short of application development. The profile and relevant project tests suffice for the first task. Automated acceptance can wait.
-- The optional GRACE model is absent by default; base policy v2 works unchanged without it. If the project adopts `.agents/grace/`, follow `.agents/guides/grace.md` and keep its files in the protected baseline. Do not create GRACE files during a plain installation without an owner request.
+- **GRACE is opt-in and is not enabled by installation.** The installer copies GRACE tools, its guide, and examples, but never creates an active `.agents/grace/` model or enables a switch. With that directory absent, base policy v2 works unchanged and `grace.py check` reports `No GRACE configuration found` with exit code 2; treat that as the expected default, not an installation failure.
+- Do not create `.agents/grace/` during a plain installation without an owner request. If the owner explicitly requests GRACE during setup, read `.agents/guides/grace.md`, confirm the desired rigor profile (`light`, `standard`, or `strict`), requirements, and scenario checks with the owner, then create and verify a project-specific model with module headers and tracked generated context. Never copy `.agents/examples/grace/` identifiers or its fictional checkout model unchanged; if GRACE was not requested, leave it as remaining configuration work.
+- There is no separate enable flag: once `.agents/grace/` exists beside `verification.json`, `verify.py run`, `verify.py replay`, and `verify.py measure` load it automatically. Keep the trusted GRACE files, module headers, and generated context in the protected baseline; changing them requires review.
 
 ## 4. Verify and report
 
@@ -75,6 +77,8 @@ python3 .agents/tools/verify.py validate
 
 For a draft, exit code `2` is expected **only when the output explicitly confirms the draft state**. A valid `configured` policy returns `0`. Structural validation runs no application tests and grants no acceptance.
 
+Report GRACE separately from the base policy. If `.agents/grace/` is absent, state that GRACE is `not configured` because the optional model is opt-in; do not create it or run its absence as a failing check. If it exists, run `python3 .agents/tools/grace.py check` and report the exit code and configured rigor profile.
+
 If the installer created the standard ADR registry, check it.
 
 ```sh
@@ -87,7 +91,7 @@ Include the following details in your report.
 
 - Use `INSTALLED` for a verified installation, `ALREADY_INSTALLED` for an existing installation verified without reinstalling, `BLOCKED` for incomplete work with no target changes, or `PARTIAL` for incomplete work with changes. If integration verification fails, never report `INSTALLED`.
 - Give the project path, installation method, files created or changed, rules preserved, and conflicts.
-- Report command results and exit codes. Capture each command’s own exit code before filtering or truncating its output. List the state of `verification.json` separately as `draft`, `configured`, or unchecked. Explain skipped checks. Installation alone cannot establish readiness for automated acceptance.
+- Report command results and exit codes. Capture each command’s own exit code before filtering or truncating its output. List the state of `verification.json` separately as `draft`, `configured`, or unchecked, and list GRACE separately as `not configured` (no `.agents/grace/`) or `configured` with its rigor profile and model path. A plain installation intentionally leaves the policy in `draft` and GRACE not configured unless the owner separately requested configuration; explain what remains for the first task. Installation alone cannot establish readiness for automated acceptance.
 - Report Git state, the actual SHA if available, unknowns, and the next step. Make no claim of acceptance or merger.
 
 **Installation ends here.** For subsequent tasks, use the target project's `AGENTS.md`. Keep this procedure out of system prompts, first assignments, and routine session startup.
